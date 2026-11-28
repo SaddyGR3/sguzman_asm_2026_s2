@@ -536,3 +536,19 @@ La forma dos sustituye a la forma tres que usaba antes la exponencial del simula
 6. Conservar dos capturas, incluso si terminan en fallo de medicion. Observar especialmente el inicio, los cruces bajo referencia y el tramo final. El cierre mantiene su pendiente previo y no se modifica en esta prueba.
 
 La referencia inicial pide unas 501 RPM por segundo y al final unas 68. Con el modelo libre actual, el aporte adicional orientativo del freno va de 425 a 29 RPM por segundo. La precarga 0,70 aproxima el inicio usando datos de angulo, sin compensacion continua del modelo. Otras duraciones no usan esta precarga experimental. Para volver a la recta, aplicar Lineal antes de armar el siguiente ensayo. No comparar directamente el MAE de bandas con diferente trayectoria como si fueran la misma condicion.
+
+
+## Prueba exponencial con accion anticipada continua
+
+El modo nuevo sustituye la precarga exponencial de 0,70 por una base variable que disminuye segun la desaceleracion de la referencia y el modelo local de freno. La integral correctora empieza en cero y puede sumar o restar accion. Kp 0,005, Ki 0,004, Kd cero, medicion por vuelta y forma exponencial dos se conservan. La recta no cambia.
+
+Cargar el firmware y ejecutar dos ciclos con Exponencial normalizada y seis segundos. Aplicar figura y comprobar la confirmacion antes de iniciar. Verificar PID_ANTICIPACION 1, PID_MODELO_ANTICIPACION 1 y PID_PRECARGA_X1000000 0. PID_BASE_INICIAL_X1000000 registra la base calculada, no tiene un valor fijo de 700000. Observar el primer segundo, los cruces bajo referencia y la evolucion de I. Conservar incluso las capturas que terminen en FALLO_MEDICION.
+
+La simulacion local muestra una mejora moderada, pero conserva ciclos de liberacion y grandes saltos de orden. No se afirma que este cambio resuelva todos los quiebres ni la parada. La accion anticipada se limita a la tabla local entre 30 grados y liberado; el PID aun puede corregir dentro del rango fisico de 25 a 45. Si la curva pide menos desaceleracion que el rozamiento o mas de la capacidad real, el modelo no vuelve alcanzable esa trayectoria. El parametro pidAnticipacionExponencial permite volver al modo anterior para comparar.
+
+
+## Prueba exponencial con reduccion continua al cruzar
+
+Tras cargar esta revision, repetir dos ciclos exponenciales de seis segundos con las mismas ganancias 0,005, 0,004 y cero. La accion anticipada permanece activa. Un error ligeramente negativo ahora reduce el frenado calculado sin ordenar automaticamente 45 grados. Si la suma de base y correccion llega a cero se libera completamente. No se aplica una rampa temporal al servo. La recta conserva su politica anterior.
+
+Comparar las ondulaciones y los saltos de orden con la captura 20261128_102438_177916. Conservar ambas capturas completas. La ausencia de pulsos sigue liberando el freno y puede terminar en FALLO_MEDICION. Este cambio no confirma ni corrige por si solo la parada.

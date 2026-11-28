@@ -41,7 +41,9 @@ def evaluar(carpeta,salida):
         config[clave]=valores[0]
     # Metadatos nuevos opcionales. Las capturas antiguas conservan su lectura.
     for clave, defecto in (('PID_PRECARGA_X1000000',0), ('MEDICION_INTERVALOS',1),
-                           ('MEDICION_VUELTA_COMPLETA',0), ('REFERENCIA_FORMA_X1000',0)):
+                           ('MEDICION_VUELTA_COMPLETA',0), ('REFERENCIA_FORMA_X1000',0),
+                           ('PID_ANTICIPACION',0), ('PID_MODELO_ANTICIPACION',0),
+                           ('PID_BASE_INICIAL_X1000000',0)):
         valores=[int(e['valor']) for e in E[:i+1] if e['tipo']==clave]
         if len(valores)>1:raise ValueError('Configuracion no unica de '+clave)
         config[clave]=valores[0] if valores else defecto
@@ -67,6 +69,8 @@ def evaluar(carpeta,salida):
             estado_medicion=r['estado_medicion'],pid_estado=r['pid_estado'],
             u_aplicada=float(r['u_aplicada']),u_solicitada=float(r['u_solicitada']),
             pid_p=float(r['pid_p']),pid_i=float(r['pid_i']),pid_d=float(r['pid_d']),
+            base_inferida=(float(r['u_solicitada'])-sum(float(r[k]) for k in ('pid_p','pid_i','pid_d'))
+                           if config['PID_ANTICIPACION'] else 0.0),
             pulsos_aceptados=int(r['pulsos_aceptados']),antiguedad_us=int(r['antiguedad_us']),
             pid_dt_us=int(r['pid_dt_us']),pid_omitidos=int(r['pid_omitidos'])))
         if valida:

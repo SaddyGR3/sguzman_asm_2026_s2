@@ -17,6 +17,16 @@ void reiniciar() {
 }
 
 bool disponible() { return configurada; }
+Tipo tipo() { return tipoActual; }
+float desaceleracion(uint32_t ahoraMs) {
+  if (!configurada) return NAN;
+  const uint32_t transcurrido = ahoraMs - inicio;
+  if (transcurrido >= duracion) return 0;
+  const float pendiente = inicialRpm * (1000.0f / duracion);
+  if (tipoActual == Tipo::Lineal) return pendiente;
+  const float x = static_cast<float>(transcurrido) / duracion;
+  return pendiente * formaExponencial * expf(-formaExponencial*x) / (-expm1f(-formaExponencial));
+}
 
 bool iniciarLineal(float rpmInicial, uint32_t duracionMs, uint32_t inicioMs) {
   return iniciar(Tipo::Lineal, rpmInicial, duracionMs, inicioMs);

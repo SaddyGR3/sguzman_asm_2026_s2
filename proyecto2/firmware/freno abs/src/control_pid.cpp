@@ -6,6 +6,7 @@
 #include "referencia.h"
 #include "freno.h"
 #include "registro.h"
+#include "anticipacion.h"
 #include <math.h>
 
 namespace ControlPID {
@@ -28,6 +29,14 @@ void reiniciar() { controlador.reiniciar(); tiempoCalculoUs = 0; }
 bool precargarArranque(float accion) {
   return listoParaActuar() && Configuracion::pidKi > 0 && controlador.precargarIntegral(accion);
 }
+bool anticipacionActiva() {
+  return Configuracion::pidAnticipacionExponencial && listoParaActuar() &&
+      Referencia::disponible() && Referencia::tipo() == Referencia::Tipo::Exponencial;
+}
+float calcularAccionBase(uint32_t ahoraMs) {
+  return anticipacionActiva()
+      ? Anticipacion::calcular(Referencia::evaluar(ahoraMs), Referencia::desaceleracion(ahoraMs)) : 0;
+}
 const PID::Resultado &leer() { return controlador.leer(); }
 uint32_t leerTiempoCalculoUs() { return tiempoCalculoUs; }
 
@@ -37,8 +46,11 @@ void actualizar() {
   const uint32_t inicioCalculo = micros();
   const Medicion::Lectura l = Medicion::leerLectura();
   const uint32_t ahora = micros();
-  const float referencia = Referencia::evaluar(millis());
-  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, l.valida}, ahora);
+  const uint32_t instanteReferenciaMs = millis();
+  const float referencia = Referencia::evaluar(instanteReferenciaMs);
+  const bool anticipado = actuando && anticipacionActiva();
+  const float base = anticipado ? calcularAccionBase(instanteReferenciaMs) : 0;
+  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, l.valida}, ahora, base, anticipado);
   if (calculado) tiempoCalculoUs = micros() - inicioCalculo;
   if (!actuando) return; // El ensayo fijo conserva su angulo.
   const PID::Resultado &r = controlador.leer();

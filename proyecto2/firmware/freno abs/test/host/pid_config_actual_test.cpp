@@ -30,7 +30,9 @@ int main(int argc,char **argv){
    assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
  }else if(caso=="exponencial") {
    assert(Freno::leerAngulo()==31);
-   assert(Serial.salida.find("PID_PRECARGA_X1000000,700000")!=std::string::npos);
+   assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
+   assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
+   assert(ControlPID::leer().i==0);
    assert(Serial.salida.find("REFERENCIA_TIPO,1")!=std::string::npos);
    assert(Serial.salida.find("REFERENCIA_FORMA_X1000,2000")!=std::string::npos);
    assert(Serial.salida.find("REFERENCIA_EXPONENCIAL_MS,6000")!=std::string::npos);

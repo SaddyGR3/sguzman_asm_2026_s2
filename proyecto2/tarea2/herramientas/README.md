@@ -184,3 +184,10 @@ El firmware acepta curva_lineal y curva_exponencial entre ensayos. La app de esc
 La exponencial normalizada usa forma dos tanto en Python como en C++, comienza en la velocidad inicial y termina en cero al completar la duracion. Antes el simulador usaba forma tres. Los registros incluyen REFERENCIA_TIPO, REFERENCIA_FORMA_X1000 y REFERENCIA_EXPONENCIAL_MS. El evaluador conserva el ultimo tipo confirmado previo al inicio y la forma para identificar cada corrida. Las capturas antiguas sin tipo se interpretan como lineales.
 
 Para la prueba fisica de seis segundos se conserva Kp 0,005, Ki 0,004 y Kd cero. pidAccionInicialExponencial es 0,70, aproximadamente 31 grados, como candidato de arranque. La recta conserva su precarga 0,55. Ambas se omiten en otras duraciones. No es una accion anticipada general para cualquier curva o velocidad. La guia de pruebas contiene la secuencia de Upload, reinicio de app, Aplicar figura e Iniciar ciclo PID.
+
+
+### Accion anticipada continua exponencial
+
+El firmware nuevo calcula una base con Anticipacion y corrige con el PID, sin duplicar la precarga. Solo el PID exponencial usa este modo por defecto. La recta conserva su comportamiento. El archivo de configuracion permite desactivarlo mediante pidAnticipacionExponencial. La integral residual del modo anticipado admite signo negativo. Los eventos PID_ANTICIPACION y PID_MODELO_ANTICIPACION identifican el algoritmo. evaluar_ensayo_pid conserva esos eventos y estima base_inferida desde la salida solicitada y los terminos P, I y D redondeados.
+
+El estudio simular_anticipacion_exponencial.py compara dieciocho escenarios por modo en el tramo local de 1100 a 500 RPM, usando el controlador y la tabla C++ reales. Su sensor promedia dos intervalos y actualiza cada marca, con historia inicial estacionaria supuesta. No emula marca completa ni fin del ensayo y no es validacion independiente de la tabla. Los estudios historicos mantienen el sensor por sector por defecto. El simulador ficticio integrado de la app sigue separado de este estudio y no aplica automaticamente la nueva base fisica.

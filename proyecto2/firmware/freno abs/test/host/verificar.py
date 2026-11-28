@@ -127,6 +127,14 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
         "-o", str(prueba_exponencial),
     ], check=True)
     subprocess.run([str(prueba_exponencial)], check=True)
+    prueba_base = trabajo / "anticipacion"
+    subprocess.run([
+        "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(copia / "include"),
+        str(copia / "src/referencia.cpp"), str(copia / "src/anticipacion.cpp"),
+        str(pruebas / "anticipacion_test.cpp"), "-o", str(prueba_base),
+    ], check=True)
+    subprocess.run([str(prueba_base)], check=True)
     observacion = trabajo / "observacion"
     shutil.copytree(copia / "include", observacion / "include")
     shutil.copytree(copia / "src", observacion / "src")

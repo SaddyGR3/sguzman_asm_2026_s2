@@ -125,6 +125,48 @@ int main() {
   c.reiniciar();c.actualizar(1300,{1300,40000,true},40000);
   assert(c.leer().i==0 && c.leer().limitada==0);
 
+  // Con base anticipada I corrige en ambos sentidos, sin precarga doble.
+  assert(c.configurar(base(.005f,.004f)));
+  c.actualizar(1000,{1000,0,true},0,.6f,true);
+  assert(c.leer().i==0 && cerca(c.leer().limitada,.6f));
+  c.actualizar(1000,{990,20000,true},20000,.6f,true);
+  assert(c.leer().i<0 && cerca(c.leer().limitada,.5492f) && !c.leer().liberacion);
+  const float correccion=c.leer().i;
+  c.actualizar(1000,{1000,40000,true},40000,.5f,true);
+  assert(cerca(c.leer().i,correccion) && cerca(c.leer().limitada,.5f+correccion));
+  assert(!c.actualizar(1000,{1000,60000,true},60000,NAN,true));
+  assert(c.leer().estado==Estado::EntradaInvalida);
+  assert(c.configurar(base(.01f,.1f)));
+  for(unsigned t=0;t<=200000;t+=20000) {
+    c.actualizar(1000,{1100,t,true},t,.7f,true);
+    assert(c.leer().limitada==1 && c.leer().i==0);
+  }
+  c.reiniciar();c.actualizar(1000,{1000,0,true},0,.5f,true);
+  for(unsigned t=20000;t<=1000000;t+=20000) {
+    c.actualizar(1000,{900,t,true},t,.5f,true);
+    assert(c.leer().limitada==0 && c.leer().i>=-1);
+  }
+  // Al saturar abajo no acumula una correccion negativa inalcanzable.
+  assert(c.leer().i==0 && c.leer().liberacion);
+  c.actualizar(1000,{1000,1020000,true},1020000,.5f,true);
+  assert(cerca(c.leer().limitada,.5f) && !c.leer().liberacion);
+  c.reiniciar();c.actualizar(1000,{1000,0,true},0,.5f,true);
+  assert(c.leer().i==0 && cerca(c.leer().limitada,.5f));
+
+  // Un cruce minimo no retira la base de la exponencial.
+  assert(c.configurar(base(.005f,0)));
+  c.actualizar(1000,{1000,0,true},0,.6f,true);
+  c.actualizar(1000,{999,20000,true},20000,.6f,true);
+  assert(cerca(c.leer().limitada,.595f) && !c.leer().liberacion);
+  c.actualizar(1000,{1001,40000,true},40000,.6f,true);
+  assert(cerca(c.leer().limitada,.605f));
+  // Un deficit grande si libera por saturacion, sin ordenar aceleracion.
+  c.actualizar(1000,{800,60000,true},60000,.6f,true);
+  assert(c.leer().limitada==0 && c.leer().liberacion);
+  // Una lectura invalida sigue anulando el control.
+  assert(!c.actualizar(1000,{999,80000,false},80000,.6f,true));
+  assert(!c.leer().disponible && c.leer().estado==Estado::MedicionInvalida);
+
   // Simulacion didactica de seguimiento para verificar el sentido de la accion.
   // No es el modelo de la maqueta ni produce ganancias finales.
   auto simular=[](bool usarPID) {

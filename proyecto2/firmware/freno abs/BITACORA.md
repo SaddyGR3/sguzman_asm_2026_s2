@@ -596,3 +596,31 @@ Todas terminan FALLO_MEDICION. Tiempos aproximados de final 5,192, 7,116 y 5,212
 La referencia registrada coincide con la formula de forma dos dentro de 0,006 RPM salvo la primera fila de la primera corrida, cuya diferencia es 5,411 RPM y es compatible con campos tomados en distintos instantes alrededor del arranque. No se atribuyen a ese unico desajuste los ciclos de todo el frenado.
 
 Proximo punto propuesto es evaluar una accion anticipada continua que reduzca la accion base segun la pendiente de la referencia, dejando al PID corregir. Antes de implementarla se debe representar el estimador por vuelta completa y los limites del modelo. No se cambian ganancias, algoritmo, cierre ni capturas originales en esta revision.
+
+
+## 28 de noviembre de 2026 — Accion anticipada continua para exponencial
+
+El usuario solicita aplicar la correccion tras realizar su commit. Se verifica arbol limpio en dg/feat/app-escritorio-frenado, con seguimiento remoto, antes de editar. No se crean commits ni pushes.
+
+Se agrega Anticipacion para calcular una base a partir de la desaceleracion analitica de la referencia menos el rozamiento nominal 39,0486657 mas 0,02823902 por RPM de referencia. El aporte se invierte mediante la tabla local de 36, 35, 34, 33 y 30 grados, con aportes 0, 52,972878, 157,215680, 197,656849 y 494,276611 RPM por segundo. El borde de 36 grados es supuesto. No se invierten los puntos fuertes no monotonos. Si el aporte es negativo se devuelve cero, sin afirmar que el freno pueda acelerar. Si supera la tabla se limita la base a 30 grados; el corrector conserva el rango fisico de 25 a 45. La tabla y el modelo siguen siendo aproximaciones locales con extrapolaciones al inicio y a baja velocidad.
+
+pidAnticipacionExponencial activa por defecto el modo solo para PID exponencial. Sustituye la precarga fija de 0,70 por una integral inicial cero y una base variable. La salida solicitada es base mas P mas I mas D. La integral residual puede ser negativa o positiva, acotada entre -1 y 1, y la antiacumulacion considera la salida total. La liberacion completa bajo referencia y la invalidacion por datos o tiempo se conservan. La recta usa el mismo algoritmo anterior, integral no negativa y precarga 0,55 en seis segundos. Los ensayos fijos no usan la base. Kp 0,005, Ki 0,004 y Kd cero no cambian. Al deshabilitar la nueva bandera se conserva como respaldo la precarga exponencial anterior.
+
+Se registran PID_ANTICIPACION, PID_MODELO_ANTICIPACION y PID_BASE_INICIAL_X1000000. La precarga de integral registrada es cero en el modo anticipado. No se cambia el formato serial. El evaluador guarda esos metadatos y agrega base_inferida como solicitada menos P, I y D, sujeta al redondeo de los campos de cuatro decimales. El puente nativo permite probar la misma funcion y el mismo controlador C++ sin hardware. El simulador ficticio de la app conserva su modo anterior, sin prometer que reproduzca esta nueva base fisica.
+
+Se agrega simular_anticipacion_exponencial.py y opcion de ventana completa al sensor del estudio de pulsos, sin cambiar el modo por sector predeterminado del estudio historico. La comparacion local representa una vuelta de dos marcas y recorre el tramo de referencia de 1100 a 500 RPM de la exponencial 1300 RPM y seis segundos. Usa contacto inicial cero e historia de sensor estacionaria asumida. No reconstruye el historial real desde 1300 ni reproduce marcas completas, fallos o parada. La misma identificacion alimenta planta y tabla, por lo que no es validacion independiente.
+
+Dieciocho escenarios por modo. El anterior cubre la banda de 1050 a 550 en doce, el nuevo en dieciocho. En los doce cubiertos por ambos, el MAE medio verdadero simulado baja de 24,332638 a 20,640299 RPM y mejora en los doce pares. El peor MAE de los conjuntos es 34,808566 y 31,873733, con coberturas distintas, por lo que no se vende como comparacion completa uniforme. El peor error negativo sigue cercano a -73 RPM y el salto maximo de orden sigue en dieciseis grados. La simulacion indica mejora moderada, no eliminacion de quiebres. Se revisa la figura y se guardan resultados en anticipacion_exponencial.
+
+Pasan todas las secuencias host, incluidos inversion de tabla, base decreciente, limites, fin de referencia, I firmada, antiacumulacion, reinicio, liberacion y configuracion exponencial sin doble precarga. Pasan 31 pruebas de la app. PlatformIO genera esp32dev con RAM 26108 y flash 303385 bytes. El cierre por falta de pulsos no cambia y queda pendiente la prueba fisica de seis segundos.
+
+
+## 28 de noviembre de 2026 — Reduccion continua al cruzar la exponencial
+
+Se revisa la captura 20261128_102438_177916. Confirma anticipacion activa, integral inicial cero, Kp 0,005, Ki 0,004 y Kd cero. Las lecturas validas durante la referencia tienen MAE 22,796735 RPM y errores entre -60,88 y 55,73 RPM. El registro de ordenes muestra liberaciones completas repetidas al cruzar bajo referencia, incluso con accion total solicitada positiva. Termina FALLO_MEDICION, sin confirmacion de parada. No se atribuye todo el error a una sola causa.
+
+El usuario autoriza probar reduccion gradual solo para la exponencial anticipada. Ahora su accion aplicada es la suma de base, P, I y D limitada entre cero y uno, tambien con error negativo. Una diferencia pequena reduce la accion sin retirar toda la base. La liberacion completa ocurre cuando la suma llega a cero. No se agrega una rampa temporal ni se limita la velocidad del servo. La antiacumulacion se aplica a la suma total en ambos extremos para evitar acumular correcciones imposibles. La integral sigue pudiendo corregir en ambos sentidos.
+
+La recta y el modo sin anticipacion conservan la liberacion inmediata bajo referencia. No cambian ganancias, medicion, modelo, referencia, rango angular ni condiciones de cierre. Lecturas invalidas siguen liberando el freno. Pendiente verificar fisicamente con dos exponenciales de seis segundos tras Upload.
+
+Pasan todas las secuencias host, incluidos cruce minimo continuo en modo anticipado, liberacion por deficit grande, recuperacion sin acumulacion bajo saturacion, invalidacion y regresiones de recta. PlatformIO compila esp32dev con RAM 26108 y flash 303437 bytes. git diff --check pasa. No se carga a la ESP32 ni se hacen commits o pushes.

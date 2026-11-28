@@ -202,13 +202,18 @@ void iniciarEnsayo(Estado modo, int angulo, bool automatico = false) {
   esperandoRecuperacion = false;
   tiempoEnsayoFinalMs = 0;
   float accionInicial = 0;
-  if (modo == Estado::Pid && duracionMs == pidDuracionPrecargaMs) {
+  const bool anticipado = modo == Estado::Pid && ControlPID::anticipacionActiva();
+  if (anticipado) accionInicial = ControlPID::calcularAccionBase(millis());
+  else if (modo == Estado::Pid && duracionMs == pidDuracionPrecargaMs) {
     const float precarga = tipoReferencia == Referencia::Tipo::Lineal
         ? pidAccionInicial : pidAccionInicialExponencial;
     if (ControlPID::precargarArranque(precarga)) accionInicial = precarga;
   }
   if (modo == Estado::Pid) {
-    Registro::emitirEvento("PID_PRECARGA_X1000000", static_cast<int>(accionInicial * 1000000.0f + 0.5f), micros());
+    Registro::emitirEvento("PID_PRECARGA_X1000000", static_cast<int>((anticipado ? 0 : accionInicial) * 1000000.0f + 0.5f), micros());
+    Registro::emitirEvento("PID_ANTICIPACION", anticipado ? 1 : 0, micros());
+    Registro::emitirEvento("PID_MODELO_ANTICIPACION", anticipado ? 1 : 0, micros());
+    Registro::emitirEvento("PID_BASE_INICIAL_X1000000", static_cast<int>(accionInicial * 1000000.0f + 0.5f), micros());
     Registro::emitirEvento("PID_KP_X1000000", static_cast<int>(pidKp * 1000000.0f + 0.5f), micros());
     Registro::emitirEvento("PID_KI_X1000000", static_cast<int>(pidKi * 1000000.0f + 0.5f), micros());
     Registro::emitirEvento("PID_KD_X1000000", static_cast<int>(pidKd * 1000000.0f + 0.5f), micros());

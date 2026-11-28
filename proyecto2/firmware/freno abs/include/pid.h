@@ -33,7 +33,8 @@ class Controlador {
   bool configurar(const Parametros &parametros);
   void reiniciar();
   bool precargarIntegral(float accion);
-  bool actualizar(float referenciaRpm, const Muestra &muestra, uint32_t ahoraUs);
+  bool actualizar(float referenciaRpm, const Muestra &muestra, uint32_t ahoraUs,
+                  float accionBase = 0, bool anticipado = false);
   const Resultado &leer() const;
  private:
   void invalidar(Estado estado);

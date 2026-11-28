@@ -33,7 +33,7 @@ class Simulacion:
         try:
             subprocess.run(['g++','-std=c++11','-shared','-fPIC','-O2','-Wall','-Wextra','-Werror',
                 '-I',str(nativo),'-I',str(firmware/'include'), str(nativo/'puente.cpp'),
-                str(firmware/'src/pid.cpp'),str(firmware/'src/freno.cpp'),'-o',str(biblioteca)],
+                str(firmware/'src/pid.cpp'),str(firmware/'src/freno.cpp'),str(firmware/'src/anticipacion.cpp'),'-o',str(biblioteca)],
                 check=True, capture_output=True, text=True, timeout=40)
             self.lib = ctypes.CDLL(str(biblioteca))
         except Exception:

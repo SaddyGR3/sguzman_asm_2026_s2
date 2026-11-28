@@ -7,6 +7,7 @@ interpolacion de frenado y la dinamica del contacto siguen siendo hipotesis.
 from __future__ import annotations
 import argparse
 import ctypes
+from collections import deque
 import json
 import math
 import re
@@ -48,12 +49,15 @@ def paso(n,c,objetivo,dt,modelo,tau):
 
 
 class Sensor:
-    def __init__(self,desigualdad=0.):
+    def __init__(self,desigualdad=0.,vuelta_completa=False):
         self.desigualdad=desigualdad
         self.contador=0
         self.falta=.5+desigualdad
         self.ultimo=0.
         self.rpm=1100.
+        self.vuelta_completa=vuelta_completa
+        # Historia inicial estacionaria supuesta, no reconstruida desde una captura.
+        self.periodos=deque([30./1100,30./1100],maxlen=2)
 
     def propagar(self,n,c,objetivo,t,dt,modelo,tau):
         restante=dt
@@ -70,7 +74,9 @@ class Sensor:
             h=(lo+hi)/2
             n,c,_=paso(n,c,objetivo,h,modelo,tau)
             t+=h;restante-=h
-            self.rpm=30./(t-self.ultimo)
+            periodo=t-self.ultimo
+            self.periodos.append(periodo)
+            self.rpm=60./sum(self.periodos) if self.vuelta_completa else 30./periodo
             self.ultimo=t;self.contador+=1
             self.falta=.5+(-self.desigualdad if self.contador%2 else self.desigualdad)
         return n,c
@@ -124,7 +130,7 @@ def main():
     modelo=modelo_actual();resultados=[];nominales={}
     with tempfile.TemporaryDirectory(prefix='pid_rango25_') as temporal:
         raiz=Path(temporal);shutil.copytree(base.FIRMWARE/'include',raiz/'include');(raiz/'src').mkdir()
-        for nombre in ('pid.cpp','freno.cpp'):shutil.copy2(base.FIRMWARE/'src'/nombre,raiz/'src'/nombre)
+        for nombre in ('pid.cpp','freno.cpp','anticipacion.cpp'):shutil.copy2(base.FIRMWARE/'src'/nombre,raiz/'src'/nombre)
         config=raiz/'include/configuracion.h'
         config.write_text(re.sub(r'anguloMinimoEnsayo = \d+', 'anguloMinimoEnsayo = 25',config.read_text()))
         puente=Simulacion(raiz)

@@ -2,6 +2,7 @@
 #include "configuracion.h"
 #include "freno.h"
 #include "registro.h"
+#include "anticipacion.h"
 namespace {
 PID::Controlador controlador;
 uint32_t reloj = 0;
@@ -43,5 +44,17 @@ extern "C" Salida calcularMuestra(float referencia, float rpm, uint32_t ahora,
  reloj = ahora;
  controlador.actualizar(referencia,{rpm,instanteMuestra,valida},ahora);
  const auto &r = controlador.leer();
+ return {r.error,r.p,r.i,r.d,r.solicitada,r.limitada,r.dtUs,r.omitidos,r.disponible};
+}
+
+extern "C" bool precargar(float accion) { return controlador.precargarIntegral(accion); }
+extern "C" float calcularBase(float referencia, float pendiente) {
+ return Anticipacion::calcular(referencia,pendiente);
+}
+extern "C" Salida calcularAnticipado(float referencia, float rpm, uint32_t ahora,
+                                    uint32_t instanteMuestra, float accionBase) {
+ reloj=ahora;
+ controlador.actualizar(referencia,{rpm,instanteMuestra,true},ahora,accionBase,true);
+ const auto &r=controlador.leer();
  return {r.error,r.p,r.i,r.d,r.solicitada,r.limitada,r.dtUs,r.omitidos,r.disponible};
 }

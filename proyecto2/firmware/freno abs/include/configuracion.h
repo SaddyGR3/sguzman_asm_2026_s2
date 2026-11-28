@@ -70,8 +70,10 @@ constexpr float pidKi = 0.004f;
 constexpr float pidKd = 0.0f;
 // Precarga exploratoria para la recta de seis segundos. 0,55 equivale a 34 grados.
 constexpr float pidAccionInicial = 0.55f;
-// Candidato de seis segundos para la exponencial normalizada de forma dos.
+// Respaldo de seis segundos si se deshabilita la anticipacion exponencial.
 constexpr float pidAccionInicialExponencial = 0.70f;
+// Sustituye la precarga exponencial fija por una base dependiente de la curva.
+constexpr bool pidAnticipacionExponencial = true;
 static_assert(pidAccionInicialExponencial >= 0 && pidAccionInicialExponencial <= 1,
               "Precarga exponencial fuera de rango");
 constexpr uint32_t pidDuracionPrecargaMs = 6000;

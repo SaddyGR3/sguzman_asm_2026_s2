@@ -207,7 +207,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='pid_estudio_inicial_') as temporal:
         raiz=Path(temporal)
         shutil.copytree(FIRMWARE/'include',raiz/'include');(raiz/'src').mkdir()
-        for nombre in ('pid.cpp','freno.cpp'):shutil.copy2(FIRMWARE/'src'/nombre,raiz/'src'/nombre)
+        for nombre in ('pid.cpp','freno.cpp','anticipacion.cpp'):shutil.copy2(FIRMWARE/'src'/nombre,raiz/'src'/nombre)
         config=raiz/'include/configuracion.h'
         config.write_text(re.sub(r'anguloMinimoEnsayo = \d+', 'anguloMinimoEnsayo = 15',config.read_text()))
         puente = Simulacion(raiz)

@@ -35,14 +35,15 @@ bool Controlador::configurar(const Parametros &p) {
   return configurado_;
 }
 
-bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora) {
+bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora, float accionBase, bool anticipado) {
   if (!configurado_) { invalidar(Estado::SinConfigurar); return false; }
   if (!m.valida || !isfinite(m.rpm) || m.rpm < 0 ||
       static_cast<int32_t>(ahora - m.instanteUs) < 0 ||
       (hayMuestra_ && static_cast<int32_t>(m.instanteUs - ultimaMuestraUs_) < 0)) {
     invalidar(Estado::MedicionInvalida); return false;
   }
-  if (!isfinite(referencia) || referencia < 0) {
+  if (!isfinite(referencia) || referencia < 0 || !isfinite(accionBase) ||
+      accionBase < 0 || accionBase > 1 || (!anticipado && accionBase != 0)) {
     invalidar(Estado::EntradaInvalida); return false;
   }
   const uint32_t dtUs = temporizado_ ? ahora - ultimoCalculoUs_ : 0;
@@ -67,28 +68,34 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora)
   const float terminoD = parametros_.kd * derivadaFiltrada_;
   const float incremento = parametros_.ki * error * (dtUs * 1e-6f);
   const float candidata = integral_ + incremento;
-  const float peticionCandidata = terminoP + candidata + terminoD;
+  const float peticionCandidata = accionBase + terminoP + candidata + terminoD;
   if (!isfinite(error) || !isfinite(terminoP) || !isfinite(terminoD) ||
       !isfinite(incremento) || !isfinite(candidata) || !isfinite(peticionCandidata)) {
     invalidar(Estado::ErrorNumerico); return false;
   }
 
-  const bool liberar = error < 0;
+  // En modo anticipado I es una correccion firmada sobre la base del modelo.
+  const float integralAcotada = anticipado
+      ? (candidata < -1 ? -1 : (candidata > 1 ? 1 : candidata)) : limitar(candidata);
+  // La exponencial anticipada reduce la suma de forma continua al cruzar.
+  // El modo anterior conserva la liberacion completa bajo referencia.
+  const bool liberar = !anticipado && error < 0;
   if (liberar) {
     // Liberar el freno no borra lo aprendido. El error negativo descarga I.
     // Se permite descargar aun si P + I + D queda bajo el limite inferior.
-    integral_ = limitar(candidata);
+    integral_ = integralAcotada;
   }
   else if (!((peticionCandidata > 1 && incremento > 0) ||
              (peticionCandidata < 0 && incremento < 0))) {
     // La integral se expresa en unidades de accion y queda acotada.
-    integral_ = limitar(candidata);
+    integral_ = integralAcotada;
   }
-  const float solicitada = terminoP + integral_ + terminoD;
+  const float solicitada = accionBase + terminoP + integral_ + terminoD;
   if (!isfinite(solicitada)) { invalidar(Estado::ErrorNumerico); return false; }
+  const float limitada = liberar ? 0.0f : limitar(solicitada);
   resultado_ = {error,terminoP,integral_,terminoD,solicitada,
-                liberar ? 0.0f : limitar(solicitada),dtUs,omitidos_,
-                true,liberar,Estado::Valido};
+                limitada,dtUs,omitidos_,
+                true,anticipado ? limitada == 0 : liberar,Estado::Valido};
   ultimoCalculoUs_ = ahora;
   ultimaMuestraUs_ = m.instanteUs;
   ultimaRpm_ = m.rpm;
