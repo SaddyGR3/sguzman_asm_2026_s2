@@ -2,7 +2,7 @@
 
 Guía preparada el 25 de noviembre de 2026 a partir del firmware de la rama `dg/feat/control-frenado-pid`.
 
-**Actualización vigente del disco:** se usa un disco de MDF de seis ventanas y 12 cm de diámetro nominal. La configuración preparada usa seis detecciones por vuelta, corte de motor a **1200 RPM** e inicio del ensayo a **1100 RPM**, después de observar un techo cercano a 1274 RPM. Los apartados finales sobre una y dos marcas conservan el historial de ensayos anteriores y sus umbrales anteriores.
+**Actualización vigente del disco:** se usa un disco de MDF de seis ventanas y 12 cm de diámetro nominal. La configuración preparada usa seis detecciones por vuelta, corte de motor a **1200 RPM** e inicio del ensayo a **1100 RPM**, después de observar un techo cercano a 1274 RPM. Se conserva un perfil de 1400/1300 RPM para más adelante. El PID lineal ahora calcula su acción base desde la RPM real y la duración; el filtro de pulsos de seis ventanas admite hasta 1800 RPM. Los apartados finales sobre una y dos marcas conservan el historial de ensayos anteriores y sus umbrales anteriores.
 
 Esta guía permite comprobar el montaje por etapas. Tener pruebas de software aprobadas no significa que la maqueta ya haya sido validada. Completa cada etapa antes de avanzar a la siguiente y conserva los registros de los intentos fallidos.
 

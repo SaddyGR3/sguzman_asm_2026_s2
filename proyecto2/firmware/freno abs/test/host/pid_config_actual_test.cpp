@@ -19,6 +19,8 @@ int main(int argc,char **argv){
  assert(argc==2);
  const std::string caso=argv[1];
  assert(Configuracion::marcasPorVuelta==6);
+ assert(Configuracion::rpmCorteRapidoAnterior==1400 && Configuracion::rpmInicioRapidoAnterior==1300);
+ assert(Configuracion::rpmApagadoAutomatico==1200 && Configuracion::rpmInicioAutomatico==1100);
  assert(Configuracion::anguloMinimoEnsayo==25);
  assert(Configuracion::actuacionPIDHabilitada && Configuracion::pidKp==0.005f);
  assert(Configuracion::pidKi==0.004f && Configuracion::pidKd==0);
@@ -28,6 +30,7 @@ int main(int argc,char **argv){
  if(caso=="sin_precarga") {
    assert(Freno::leerAngulo()==45);
    assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
+   assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
  }else if(caso=="exponencial") {
    assert(Freno::leerAngulo()==31);
    assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
@@ -40,7 +43,9 @@ int main(int argc,char **argv){
    assert(Serial.salida.find("REFERENCIA_BLOQUEADA_ENSAYO")!=std::string::npos);
  }else {
    assert(Freno::leerAngulo()==34);
-   assert(Serial.salida.find("PID_PRECARGA_X1000000,550000")!=std::string::npos);
+   assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
+   assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
+   assert(ControlPID::leer().i==0);
  }
  for(int i=0;i<35;++i){marca();assert(Freno::leerAngulo()>=25 && Freno::leerAngulo()<=45);}
  assert(Freno::leerAngulo()<45 && ControlPID::leer().disponible);

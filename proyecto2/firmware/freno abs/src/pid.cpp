@@ -74,11 +74,11 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora,
     invalidar(Estado::ErrorNumerico); return false;
   }
 
-  // En modo anticipado I es una correccion firmada sobre la base del modelo.
+  // Con base anticipada I corrige en ambos sentidos respecto a esa base.
   const float integralAcotada = anticipado
       ? (candidata < -1 ? -1 : (candidata > 1 ? 1 : candidata)) : limitar(candidata);
-  // La exponencial anticipada reduce la suma de forma continua al cruzar.
-  // El modo anterior conserva la liberacion completa bajo referencia.
+  // La anticipacion reduce la suma de forma continua al cruzar la referencia.
+  // Sin base se conserva la liberacion completa bajo referencia.
   const bool liberar = !anticipado && error < 0;
   if (liberar) {
     // Liberar el freno no borra lo aprendido. El error negativo descarga I.

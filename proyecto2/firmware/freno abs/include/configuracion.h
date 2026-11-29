@@ -25,22 +25,35 @@ constexpr uint32_t duracionEnsayoFijoMs = 10000;
 constexpr uint32_t duracionMinimaEnsayoMs = 100;
 constexpr uint32_t duracionMaximaEnsayoMs = 30000;
 constexpr uint32_t tiempoMaximoPreparacionMs = 60000;
-// El montaje de seis ventanas se estabilizo cerca de 1274 RPM en dos preparaciones.
-// Estos umbrales provisionales permiten ensayar por debajo de ese techo observado.
-constexpr float rpmApagadoAutomatico = 1200.0f;
-constexpr float rpmInicioAutomatico = 1100.0f;
+// Conservar ambos perfiles: cambiar solo perfilVelocidad cuando el montaje
+// permita volver a alcanzar el corte de 1400 RPM.
+enum class PerfilVelocidad { DiscoActual, RapidoAnterior };
+constexpr PerfilVelocidad perfilVelocidad = PerfilVelocidad::DiscoActual;
+constexpr float rpmCorteDiscoActual = 1200.0f;
+constexpr float rpmInicioDiscoActual = 1100.0f;
+constexpr float rpmCorteRapidoAnterior = 1400.0f;
+constexpr float rpmInicioRapidoAnterior = 1300.0f;
+constexpr float rpmApagadoAutomatico = perfilVelocidad == PerfilVelocidad::DiscoActual
+    ? rpmCorteDiscoActual : rpmCorteRapidoAnterior;
+constexpr float rpmInicioAutomatico = perfilVelocidad == PerfilVelocidad::DiscoActual
+    ? rpmInicioDiscoActual : rpmInicioRapidoAnterior;
 constexpr uint32_t tiempoMaximoDescensoMs = 15000;
 static_assert(rpmApagadoAutomatico > rpmInicioAutomatico && rpmInicioAutomatico > 0,
               "Umbrales automaticos inconsistentes");
+static_assert(rpmCorteRapidoAnterior > rpmInicioRapidoAnterior,
+              "Umbrales del perfil rapido inconsistentes");
 // Antiguedad maxima para iniciar un ensayo.
 constexpr uint32_t antiguedadMaximaInicioUs = 250000;
 constexpr uint32_t velocidadNormal = 11;
 constexpr uint32_t velocidadLenta = 18;
 constexpr int puntoDesaceleracion = 20;
 
-// Limite provisional exclusivo. El intervalo se adapta a las marcas por vuelta.
-// Conserva 20 ms con una marca. Con seis marcas permite intervalos de 3,333 ms.
-constexpr uint32_t rpmMaximaMedible = 3000;
+// Con seis ventanas, 1800 RPM deja margen sobre las 1400 previstas y rechaza
+// pulsos espurios de 3,3 a 5,5 ms que antes podian reiniciar la vuelta medida.
+// Se conserva el limite historico de 3000 RPM para una y dos marcas.
+constexpr uint32_t rpmMaximaMedible = marcasPorVuelta == 6 ? 1800 : 3000;
+static_assert(rpmMaximaMedible > rpmCorteRapidoAnterior,
+              "El filtro debe admitir el corte de 1400 RPM");
 constexpr uint32_t tiempoMinimoPulsoUs = 60000000ULL /
     (static_cast<uint64_t>(rpmMaximaMedible) * marcasPorVuelta);
 constexpr uint32_t tiempoSinPulsoParaCeroUs = 1000000;
@@ -70,8 +83,10 @@ constexpr uint32_t tiempoExtraFinPidMs = 2000;
 constexpr float pidKp = 0.005f;
 constexpr float pidKi = 0.004f;
 constexpr float pidKd = 0.0f;
-// Precarga exploratoria para la recta de seis segundos. 0,55 equivale a 34 grados.
+// Respaldo lineal de seis segundos si se deshabilita su anticipacion.
 constexpr float pidAccionInicial = 0.55f;
+// La base lineal usa la pendiente y RPM reales del inicio de cada ensayo.
+constexpr bool pidAnticipacionLineal = true;
 // Respaldo de seis segundos si se deshabilita la anticipacion exponencial.
 constexpr float pidAccionInicialExponencial = 0.70f;
 // Sustituye la precarga exponencial fija por una base dependiente de la curva.

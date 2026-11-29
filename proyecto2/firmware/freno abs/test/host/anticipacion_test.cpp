@@ -19,6 +19,12 @@ int main() {
   }
   assert(Referencia::desaceleracion(6100)==0);
   assert(Anticipacion::calcular(Referencia::evaluar(6100),Referencia::desaceleracion(6100))==0);
+  assert(Referencia::iniciar(Referencia::Tipo::Lineal,1100,6000,100));
+  const float baseActual = Anticipacion::calcular(Referencia::evaluar(100),Referencia::desaceleracion(100));
+  assert(baseActual>.50f && baseActual<.55f);
+  assert(Referencia::iniciar(Referencia::Tipo::Lineal,1300,6000,100));
+  const float baseAnterior = Anticipacion::calcular(Referencia::evaluar(100),Referencia::desaceleracion(100));
+  assert(baseAnterior>baseActual && baseAnterior<.55f);
   Referencia::reiniciar();assert(std::isnan(Referencia::desaceleracion(0)));
   std::cout<<"Base anticipada decreciente, inversion, limites y fin correctos\n";
 }

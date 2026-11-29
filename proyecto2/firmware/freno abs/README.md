@@ -1,6 +1,6 @@
 # Firmware del banco de frenado
 
-La configuración vigente del disco usa **seis ventanas por vuelta**. La RPM validada usa seis intervalos de una vuelta completa; la cruda usa el último sector. El corte automático actual es a 1200 RPM y el ensayo empieza al bajar a 1100 RPM. Algunas secciones de este documento registran los filtros y pruebas históricos de una o dos marcas y sus umbrales anteriores.
+La configuración vigente del disco usa **seis ventanas por vuelta**. La RPM validada usa seis intervalos de una vuelta completa; la cruda usa el último sector. El corte automático actual es a 1200 RPM y el ensayo empieza al bajar a 1100 RPM. En `configuracion.h` se conserva el perfil anterior de 1400/1300 RPM para seleccionarlo cuando el montaje alcance esas velocidades. El PID lineal usa una base de frenado calculada con la RPM y duración reales de cada ensayo; el filtro de seis ventanas admite hasta 1800 RPM para descartar pulsos demasiado rápidos. Algunas secciones de este documento registran filtros y pruebas históricos.
 
 ## Avance del plan
 

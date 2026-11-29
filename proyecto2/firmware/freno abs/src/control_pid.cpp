@@ -30,8 +30,9 @@ bool precargarArranque(float accion) {
   return listoParaActuar() && Configuracion::pidKi > 0 && controlador.precargarIntegral(accion);
 }
 bool anticipacionActiva() {
-  return Configuracion::pidAnticipacionExponencial && listoParaActuar() &&
-      Referencia::disponible() && Referencia::tipo() == Referencia::Tipo::Exponencial;
+  if (!listoParaActuar() || !Referencia::disponible()) return false;
+  return Referencia::tipo() == Referencia::Tipo::Lineal
+      ? Configuracion::pidAnticipacionLineal : Configuracion::pidAnticipacionExponencial;
 }
 float calcularAccionBase(uint32_t ahoraMs) {
   return anticipacionActiva()

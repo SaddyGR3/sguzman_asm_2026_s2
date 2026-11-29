@@ -65,5 +65,16 @@ int main() {
     }
     pulso(20000);assert(Medicion::leerLectura().valida);
   }
+  if (marcasPorVuelta==6) {
+    // El futuro corte a 1400 sigue dentro del filtro; un falso pulso a 2000 no.
+    Medicion::reiniciar();
+    const uint32_t periodo1400 = 60000000U / (1400U * marcasPorVuelta);
+    for (int i=0;i<2*marcasPorVuelta;++i) pulso(periodo1400);
+    l=Medicion::leerLectura();
+    assert(l.valida && std::fabs(l.rpm-1400)<1);
+    pulso(60000000U / (2000U * marcasPorVuelta));
+    l=Medicion::leerLectura();
+    assert(l.valida && l.pulsosRechazados==1 && std::fabs(l.rpm-1400)<1);
+  }
   std::cout << marcasPorVuelta << " marcas, RPM, filtro y recuperacion correctos\n";
 }
