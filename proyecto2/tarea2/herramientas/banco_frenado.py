@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 RAIZ = Path(__file__).resolve().parent
 
@@ -61,6 +62,39 @@ def preparar_entorno(sin_instalar=False):
     return python
 
 
+def aislar_tema_gnome_incompatible():
+    """Evita el cierre de Qt/GTK si el esquema local ya no tiene antialiasing."""
+    if sys.platform != 'linux' or 'GNOME' not in os.environ.get('XDG_CURRENT_DESKTOP', '').upper():
+        return None
+    try:
+        esquema = subprocess.run(
+            ['gsettings', 'list-keys', 'org.gnome.settings-daemon.plugins.xsettings'],
+            capture_output=True, text=True, timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if esquema.returncode != 0 or 'antialiasing' in esquema.stdout.splitlines():
+        return None
+
+    # El complemento qgtk3 de este PySide6 aborta el proceso al leer esa clave.
+    # Conservar todos los demas complementos, incluida la plataforma Wayland.
+    from PySide6.QtCore import QCoreApplication, QLibraryInfo
+    origen = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
+    if not (origen / 'platformthemes' / 'libqgtk3.so').is_file():
+        return None
+    temporal = tempfile.TemporaryDirectory(prefix='banco_qt_plugins_')
+    try:
+        for entrada in origen.iterdir():
+            if entrada.name != 'platformthemes':
+                (Path(temporal.name) / entrada.name).symlink_to(
+                    entrada, target_is_directory=entrada.is_dir())
+        QCoreApplication.setLibraryPaths([temporal.name])
+    except Exception:
+        temporal.cleanup()
+        raise
+    return temporal
+
+
 def main():
     parser = argparse.ArgumentParser(description='Ventana de escritorio del banco de frenado')
     parser.add_argument('--simulacion', action='store_true', help='Abrir y conectar la planta ficticia')
@@ -79,8 +113,13 @@ def main():
             print('Entorno listo · ' + sys.executable)
             print('PySide6 ' + PySide6.__version__ + ' · pyserial ' + serial.__version__)
             return 0
+        tema_temporal = aislar_tema_gnome_incompatible()
         from escritorio.ventana import ejecutar
-        return ejecutar(args.salida, args.simulacion)
+        try:
+            return ejecutar(args.salida, args.simulacion)
+        finally:
+            if tema_temporal:
+                tema_temporal.cleanup()
     except (ImportError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print('No se pudo abrir el banco de frenado · ' + str(exc), file=sys.stderr)
         return 1

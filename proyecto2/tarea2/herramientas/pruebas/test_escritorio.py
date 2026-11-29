@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 if importlib.util.find_spec('PySide6') is None:
     raise unittest.SkipTest('La interfaz de escritorio requiere PySide6')
@@ -45,6 +46,27 @@ class BancoFalso:
 
 
 class PruebasEscritorio(unittest.TestCase):
+    def test_lanzador_aisla_tema_gnome_sin_clave(self):
+        if sys.platform != 'linux':
+            self.skipTest('El complemento GTK solo aplica en Linux')
+        from PySide6.QtCore import QLibraryInfo
+        origen = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
+        if not (origen / 'platformthemes' / 'libqgtk3.so').is_file():
+            self.skipTest('El complemento GTK no esta instalado')
+        anteriores = QApplication.libraryPaths()
+        with patch.dict(os.environ, {'XDG_CURRENT_DESKTOP': 'GNOME'}), patch.object(
+                banco_frenado.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout='overrides\n')):
+            temporal = banco_frenado.aislar_tema_gnome_incompatible()
+        try:
+            self.assertIsNotNone(temporal)
+            ruta = Path(QApplication.libraryPaths()[0])
+            self.assertTrue((ruta / 'platforms').is_dir())
+            self.assertFalse((ruta / 'platformthemes').exists())
+        finally:
+            QApplication.setLibraryPaths(anteriores)
+            if temporal:
+                temporal.cleanup()
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -104,7 +126,7 @@ class PruebasEscritorio(unittest.TestCase):
             self.assertEqual(len({caja.y() for caja in cajas}), 1)
             self.assertLess(cajas[0].x(), cajas[1].x())
             self.assertLess(cajas[1].x(), cajas[2].x())
-            self.assertEqual(len(ventana.etiquetas_diagnostico), 15)
+            self.assertEqual(len(ventana.etiquetas_diagnostico), 17)
             self.assertFalse(cajas[0].findChildren(QScrollArea))
             for etiqueta in ventana.etiquetas_diagnostico.values():
                 self.assertTrue(cajas[0].rect().contains(etiqueta.geometry()))
@@ -173,6 +195,21 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.actualizar()
         ventana.boton_libre.click()
         self.assertEqual(banco.ordenes, ['auto_fijo45'])
+
+    def test_pid_fisico_envia_figura_seleccionada_antes_del_ciclo(self):
+        banco = BancoFalso()
+        banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'}, curva='exponencial')
+        ventana = self.crear(banco)
+        ventana.actualizar()
+        self.assertEqual(ventana.curva.currentData(), 'lineal')
+        ventana.boton_pid.click()
+        self.assertEqual(banco.ordenes, ['curva_lineal', 'tiempo6000', 'auto_pid'])
+        banco.ordenes.clear()
+        banco.estado['ultimo']['modo'] = 'PREPARACION'
+        ventana.actualizar()
+        ventana.boton_pid.click()
+        self.assertEqual(banco.ordenes, [])
+        self.assertIn('no está confirmada', ventana.aviso.text())
 
     def test_cancelacion_confirmada_antes_de_desconectar(self):
         banco = BancoFalso()

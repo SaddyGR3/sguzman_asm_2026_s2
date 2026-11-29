@@ -14,16 +14,16 @@ Puerto Serial;
 void setup();void loop();
 void comando(const std::string &s){Serial.entrada=s+"\n";loop();}
 void esperar(uint32_t us){while(us){auto d=us>20000?20000:us;relojUs+=d;us-=d;loop();}}
-void marca(uint32_t periodo=24000){esperar(periodo-200);relojUs+=200;emitirMarcaPrueba();loop();}
+void marca(uint32_t periodo=8000){esperar(periodo-200);relojUs+=200;emitirMarcaPrueba();loop();}
 int main(int argc,char **argv){
  assert(argc==2);
  const std::string caso=argv[1];
- assert(Configuracion::marcasPorVuelta==2);
+ assert(Configuracion::marcasPorVuelta==6);
  assert(Configuracion::anguloMinimoEnsayo==25);
  assert(Configuracion::actuacionPIDHabilitada && Configuracion::pidKp==0.005f);
  assert(Configuracion::pidKi==0.004f && Configuracion::pidKd==0);
  setup();comando(caso=="sin_precarga" ? "tiempo20000" : "tiempo6000");if(caso=="exponencial") comando("curva_exponencial");
- comando("preparar");marca();marca();marca();comando("pid");
+ comando("preparar");for(int i=0;i<7;++i)marca();comando("pid");
  assert(Ensayos::leerEstado()==Ensayos::Estado::Pid && !Motor::estaEncendido());
  if(caso=="sin_precarga") {
    assert(Freno::leerAngulo()==45);
@@ -46,7 +46,7 @@ int main(int argc,char **argv){
  assert(Freno::leerAngulo()<45 && ControlPID::leer().disponible);
  assert(Serial.salida.find("PID_KP_X1000000,5000")!=std::string::npos);
  assert(Serial.salida.find("PID_KI_X1000000,4000")!=std::string::npos);
- assert(Serial.salida.find("MARCAS_POR_VUELTA,2")!=std::string::npos);
+ assert(Serial.salida.find("MARCAS_POR_VUELTA,6")!=std::string::npos);
  if(caso=="inicio_cancelacion" || caso=="sin_precarga" || caso=="exponencial"){
    comando("cancelar");assert(Ensayos::leerEstado()==Ensayos::Estado::Cancelado);
  }else if(caso=="liberar"){
@@ -59,5 +59,5 @@ int main(int argc,char **argv){
    assert(Serial.salida.find("FALLO_MEDICION")!=std::string::npos);
  }else assert(false);
  assert(!Motor::estaEncendido() && Freno::leerAngulo()==45);
- std::cout<<"Configuracion actual dos marcas y PI inicial, "<<caso<<" correcto\n";
+ std::cout<<"Configuracion actual seis ventanas y PI inicial, "<<caso<<" correcto\n";
 }

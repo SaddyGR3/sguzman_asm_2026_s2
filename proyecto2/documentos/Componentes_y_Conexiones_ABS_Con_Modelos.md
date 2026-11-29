@@ -2,6 +2,8 @@
 
 Alcance: propuesta preliminar para la Tarea 2 (pruebas a lazo abierto) y reutilización posterior en el proyecto completo con PID. Confirmar modelos y fichas técnicas antes de cablear.
 
+**Montaje vigente:** el disco del equipo es de MDF con seis ventanas periféricas y 12 cm de diámetro nominal. La lista inferior conserva la propuesta original de acrílico, sensor de ranura y 20 ranuras como antecedente; para el montaje actual se usa el KY-033 en GPIO34 y seis detecciones por vuelta.
+
 ## 1. Lista de componentes
 
 | Cantidad | Componente | Modelo sugerido / especificación | Función | Estado |

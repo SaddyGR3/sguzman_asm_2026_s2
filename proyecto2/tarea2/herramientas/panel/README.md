@@ -1,5 +1,7 @@
 # Panel de diagnóstico del banco de frenado
 
+**Disco vigente:** seis ventanas periféricas. Antes de interpretar curvas físicas, comprobar seis pulsos por vuelta y que el panel muestre `6` ventanas y `6` intervalos reportados por la ESP32 al iniciar el ensayo. La simulación conserva medición ideal y no modela las ventanas.
+
 La interfaz sigue la idea de las gráficas y métricas en vivo de `test/diagnostico_radar.py` y `test/osciloscopio.py` del Proyecto 1 en el repositorio Dgarcia. Esta versión agrega controles de ensayo, captura y una simulación separada de los datos reales. Se abre en el navegador local y no necesita Internet ni MATLAB.
 
 ## Iniciar en fish
@@ -16,12 +18,12 @@ Se abrirá la dirección `http://127.0.0.1:8765`. Mantén el proceso Python abie
 1. Deja seleccionado Simulación. El objetivo predeterminado es 1500 RPM, la duración seis segundos, Kp 0,005 y Ki y Kd cero. Son valores didácticos.
 2. Pulsa Iniciar simulación. Se compilan temporalmente el cálculo PID y la conversión angular. No modifica la ESP32.
 3. Elige ángulo y duración y pulsa Iniciar ciclo fijo. Desde reposo, el botón envía la duración y arma todo el ciclo. También puedes elegir Ciclo libre o Iniciar ciclo PID en simulación.
-4. La velocidad sube hasta el corte de 1400 RPM. El motor se apaga y el modo cambia a DESCENSO_LIBRE con el freno liberado a 45 grados.
-5. Al bajar a 1300 RPM empieza el ensayo. Se captura la velocidad medida de ese instante, comienza la referencia y se aplica el ángulo fijo o el controlador elegido.
+4. La velocidad sube hasta el corte de 1200 RPM. El motor se apaga y el modo cambia a DESCENSO_LIBRE con el freno liberado a 45 grados.
+5. Al bajar a 1100 RPM empieza el ensayo. Se captura la velocidad medida de ese instante, comienza la referencia y se aplica el ángulo fijo o el controlador elegido.
 6. Puedes pulsar Simular pico para introducir una lectura sintética inválida. Los umbrales no se ejecutan por ese dato sospechoso.
 7. Pausar vista solo detiene el dibujo. Cancelar detiene el ciclo y libera el freno. Desconectar cierra la captura y no envía cancelación.
-8. Preparar es opcional. Si se utiliza, hay que armar el ciclo fijo, libre o PID antes de cruzar 1300 RPM durante el descenso. Para cambiar la duración, envíala antes de Preparar.
-9. El objetivo simulado debe superar 1400 RPM. Una simulación configurada por debajo no puede completar este ciclo. Las ganancias solo afectan a la simulación y no habilitan el PID físico.
+8. Preparar es opcional. Si se utiliza, hay que armar el ciclo fijo, libre o PID antes de cruzar 1100 RPM durante el descenso. Para cambiar la duración, envíala antes de Preparar.
+9. El objetivo simulado debe superar 1200 RPM. Una simulación configurada por debajo no puede completar este ciclo. Las ganancias solo afectan a la simulación y no habilitan el PID físico.
 
 El botón Guardar gráfica descarga una imagen PNG de la gráfica de velocidad con la fuente identificada. Las curvas completas y los otros datos quedan en CSV. Pasar el puntero sobre las gráficas permite consultar valores.
 
@@ -36,10 +38,10 @@ Con x igual a t dividido entre T, durante el intervalo de cero a T se usan estas
 | Figura | Referencia |
 |---|---|
 | Lineal | $r=\omega_0(1-x)$ |
-| Exponencial normalizada | $r=\omega_0(e^{-3x}-e^{-3})/(1-e^{-3})$ |
+| Exponencial normalizada | $r=\omega_0(e^{-2x}-e^{-2})/(1-e^{-2})$ |
 | Coseno suave | $r=\omega_0[1+\cos(\pi x)]/2$ |
 
-El factor tres de la exponencial fija la forma del dibujo elegido y no es una ganancia PID. Las curvas se generan en la PC para la simulación. El firmware físico todavía solo genera la lineal, por lo que en modo ESP32 el selector queda bloqueado en Lineal y el servidor rechaza enviarle opciones no soportadas.
+El factor dos de la exponencial fija la forma del dibujo elegido y no es una ganancia PID. Lineal y exponencial normalizada están disponibles en la simulación y en la ESP32 con el firmware actualizado. El coseno sigue solo en simulación. En la ESP32, pulsar Aplicar figura y esperar el evento de confirmación antes del ensayo.
 
 Los metadatos conservan la figura inicial y el significado de los códigos. El evento `REFERENCIA_TIPO` identifica cada selección aceptada y se repite al iniciar cada ensayo. Cero corresponde a lineal, uno a exponencial y dos a coseno. Las modificaciones entre ensayos se reconstruyen desde eventos sin cambiar las columnas de los CSV.
 
@@ -47,7 +49,7 @@ Que una figura se pueda seleccionar no demuestra que la planta pueda seguirla. E
 
 ## Giro libre sin freno
 
-Pulsa Ciclo libre · sin freno. Desde reposo inicia la preparación, apaga el motor al alcanzar 1400 RPM y comienza la referencia al bajar a 1300 RPM, manteniendo el servo a 45 grados. Así puedes observar la desaceleración natural sin que el PID gobierne el freno. No necesitas poner las ganancias en cero.
+Pulsa Ciclo libre · sin freno mecánico. Desde reposo inicia la preparación, apaga el motor al alcanzar 1200 RPM y comienza la referencia al bajar a 1100 RPM, manteniendo el servo a 45 grados. Así puedes observar la desaceleración sin actuación del servo. El estado eléctrico al apagar depende del chip real del módulo: el AD70178 compacto coincide en especificaciones con placas MX1508, que dejan las salidas en alta impedancia con IN1=IN2=LOW. No necesitas poner las ganancias en cero.
 
 El botón usa el comando automático `auto_fijo45`, tanto en simulación como con ESP32. El protocolo lo registra como `FIJO`. Los cálculos PID que aparezcan son únicamente de observación. Cambiar las ganancias no altera el giro libre. La referencia azul queda como comparación y no como una curva que este ensayo intente seguir.
 

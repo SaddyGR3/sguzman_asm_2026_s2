@@ -1,5 +1,7 @@
 # Firmware del banco de frenado
 
+La configuración vigente del disco usa **seis ventanas por vuelta**. La RPM validada usa seis intervalos de una vuelta completa; la cruda usa el último sector. El corte automático actual es a 1200 RPM y el ensayo empieza al bajar a 1100 RPM. Algunas secciones de este documento registran los filtros y pruebas históricos de una o dos marcas y sus umbrales anteriores.
+
 ## Avance del plan
 
 Los pasos 1 a 6 incluyen ensayos fijos y PID con referencia lineal, diagnostico y conversion de la accion al servo. La actuacion PID y el control del motor estan deshabilitados por defecto y las ganancias siguen en cero. El control manual y el CSV historico se conservan.

@@ -77,6 +77,8 @@ class Banco:
         self.ultimo={}
         self.fuente='SIN CONEXION'
         self.curva='lineal'
+        self.marcas_por_vuelta=None
+        self.intervalos_medicion=None
         self.estado='DESCONECTADO'
         self.error=''
         self.carpeta=''
@@ -111,6 +113,14 @@ class Banco:
             if tipo=='eventos':
                 if fila[1]=='REFERENCIA_TIPO':
                     self.curva=next((c for c,v in CURVAS.items() if str(v)==fila[2]),self.curva)
+                if fila[1] in ('MARCAS_POR_VUELTA','MEDICION_INTERVALOS'):
+                    try:
+                        valor=int(fila[2])
+                    except (ValueError, IndexError):
+                        valor=0
+                    if 1<=valor<=64:
+                        if fila[1]=='MARCAS_POR_VUELTA': self.marcas_por_vuelta=valor
+                        else: self.intervalos_medicion=valor
                 self.evento(' · '.join(fila)); return
             if tipo=='datos':
                 self.angulo=int(fila[2])
@@ -168,6 +178,7 @@ class Banco:
         with self.lock:
             edad=None if self.recibido is None else time.monotonic()-self.recibido
             return limpiar(dict(fuente=self.fuente,curva=self.curva,conexion=self.estado,error=self.error,
+                marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -205,6 +216,7 @@ class Banco:
                 raise
             with self.lock:
                 self.fuente=fuente; self.curva=curva if simulador else None; self.estado='CONECTADO'; self.error=''; self.carpeta=str(carpeta)
+                self.marcas_por_vuelta=None; self.intervalos_medicion=None
                 self.historia.clear(); self.ultimo={}; self.angulo=None; self.recibido=None
                 self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
                 self.diagnosticado=None; self.rpm_csv=None

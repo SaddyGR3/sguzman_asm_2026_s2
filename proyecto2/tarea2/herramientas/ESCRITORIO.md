@@ -1,6 +1,6 @@
 # Aplicación de escritorio del banco de frenado
 
-La ventana nativa conserva la conexión serial, simulación, gráficas, ciclos automáticos y captura del banco. Usa PySide6 y comparte la clase Banco con el panel anterior. No abre navegador ni servidor HTTP. La ESP32 sigue ejecutando la medición y el control. Esta interfaz no requiere cambiar ni cargar firmware.
+La ventana nativa conserva la conexión serial, simulación, gráficas, ciclos automáticos y captura del banco. Usa PySide6 y comparte la clase Banco con el panel anterior. No abre navegador ni servidor HTTP. La ESP32 sigue ejecutando la medición y el control. Para usar el corte actual a 1200 RPM y el inicio a 1100 RPM hay que cargar el firmware actualizado a la placa.
 
 ## Abrir con un archivo Python
 
@@ -12,7 +12,9 @@ python3 '/home/saddygr/Documentos/GitHub/sguzman_asm_2026_s2/proyecto2/tarea2/he
 
 Si estás dentro de herramientas, basta con `python3 banco_frenado.py`. El archivo también tiene permiso de ejecución para usar `./banco_frenado.py`.
 
-El arranque comprueba PySide6 y pyserial. Si el Python elegido no los tiene, utiliza el entorno `.venv` de esta carpeta. Si todavía no existe un entorno preparado, lo crea e instala `requirements-escritorio.txt`. La primera instalación puede necesitar internet y permisos de escritura en herramientas. No instala paquetes globales y no depende de `/tmp`. No hace falta activar el entorno a mano.
+El arranque comprueba PySide6 y pyserial. Si el Python elegido no los tiene, utiliza el entorno `.venv` de esta carpeta. Si todavía no existe un entorno preparado, lo crea e instala `requirements-escritorio.txt`. La primera instalación puede necesitar internet y permisos de escritura en herramientas. No instala paquetes globales. No hace falta activar el entorno a mano.
+
+En GNOME, si el esquema local de `xsettings` carece de la clave `antialiasing`, el lanzador aparta el complemento de tema GTK incompatible de Qt durante esta ejecución. Conserva los complementos necesarios para abrir la ventana y no modifica la configuración del sistema.
 
 `python3 banco_frenado.py --comprobar` verifica el entorno sin abrir una ventana. `--sin-instalar` impide preparar paquetes nuevos. La simulación también necesita `g++` para compilar temporalmente el cálculo PID y la conversión angular del firmware.
 
@@ -22,7 +24,7 @@ El arranque comprueba PySide6 y pyserial. Si el Python elegido no los tiene, uti
 2. Selecciona ESP32. La búsqueda periódica omite los puertos ttyS del sistema y elige automáticamente un único USB. Si hay varios, debes elegir. El campo sigue permitiendo un puerto manual.
 3. Pulsa Conectar ESP32. Buscar puertos no los abre ni inicia el motor. Abrir la conexión puede reiniciar la placa.
 4. Pulsa Consultar estado. Las órdenes y respuestas aparecen en Eventos y órdenes.
-5. Elige duración y ángulo, por ejemplo seis segundos y 30 grados, y pulsa Iniciar ciclo fijo. El comportamiento es el mismo del firmware probado, con corte a 1400 RPM e inicio del freno al bajar a 1300 RPM.
+5. Elige duración y ángulo, por ejemplo seis segundos y 30 grados, y pulsa Iniciar ciclo fijo. Con el firmware actualizado, el motor corta a 1200 RPM y el freno inicia al bajar a 1100 RPM.
 
 Los botones Encender motor y Apagar motor están en Control manual y calibración. Se conserva el campo para otros comandos y el diagnóstico GPIO34. El ensayo automático mantiene el rango de 15 a 45 grados y la calibración manual conserva de 0 a 90 grados. Las ganancias físicas permanecen en el firmware, sin cambiarlas desde esta ventana.
 
@@ -34,7 +36,9 @@ Se mantienen los controles de RPM objetivo y ganancias de ejemplo, las referenci
 
 ## Gráficas y diagnóstico
 
-La ventana muestra velocidad, referencia, error, acción solicitada, limitada y aplicada, orden al servo y términos P, I y D. La velocidad cruda puede ocultarse. Los intervalos sin medida válida no se rellenan. El cero estimado tras un segundo sin pulsos conserva su indicación y no sustituye una medición del PID.
+La ventana muestra velocidad, referencia, error, acción solicitada, limitada y aplicada, orden al servo y términos P, I y D. La velocidad cruda queda oculta inicialmente para que sus picos no compriman la escala de la curva validada; puede activarse con la casilla «Mostrar velocidad cruda». Los intervalos sin medida válida no se rellenan. El cero estimado tras un segundo sin pulsos conserva su indicación y no sustituye una medición del PID.
+
+Al iniciar un ciclo PID físico desde reposo, la app envía primero la figura seleccionada, después la duración y finalmente la orden de ensayo. Si el equipo ya está preparando o frenando, solo permite armar el PID cuando la figura seleccionada coincide con la última confirmada por la ESP32.
 
 Puedes elegir una ventana de 15, 30, 60 o 300 segundos, consultar puntos con el puntero y exportar la gráfica de velocidad a PNG. Pausar vista congela gráficas y tarjetas, pero la captura, el estado de conexión y los eventos siguen actualizándose. Reanudar recupera la vista actual.
 

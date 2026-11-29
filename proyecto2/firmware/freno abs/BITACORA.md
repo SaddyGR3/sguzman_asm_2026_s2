@@ -624,3 +624,16 @@ El usuario autoriza probar reduccion gradual solo para la exponencial anticipada
 La recta y el modo sin anticipacion conservan la liberacion inmediata bajo referencia. No cambian ganancias, medicion, modelo, referencia, rango angular ni condiciones de cierre. Lecturas invalidas siguen liberando el freno. Pendiente verificar fisicamente con dos exponenciales de seis segundos tras Upload.
 
 Pasan todas las secuencias host, incluidos cruce minimo continuo en modo anticipado, liberacion por deficit grande, recuperacion sin acumulacion bajo saturacion, invalidacion y regresiones de recta. PlatformIO compila esp32dev con RAM 26108 y flash 303437 bytes. git diff --check pasa. No se carga a la ESP32 ni se hacen commits o pushes.
+
+
+## 28 de noviembre de 2026 — Disco de seis ventanas y pruebas iniciales
+
+Se cambia `marcasPorVuelta` de dos a seis para el disco MDF de 12 cm y se adaptan las pruebas de configuracion. El estimador conserva la formula de vuelta completa: suma seis intervalos aceptados. El corte automatico baja de 1400 a 1200 RPM y el inicio del ensayo de 1300 a 1100 RPM, porque el montaje se estabilizo cerca de 1274 RPM en las preparaciones observadas. La referencia se ancla a la RPM medida al inicio, no a un valor fijo.
+
+Este cambio de velocidad altera la comparacion fisica con las corridas de dos marcas. En seis segundos la pendiente de una recta ideal baja aproximadamente de 217 a 183 RPM/s. La precarga lineal de 0,55 y las ganancias PI se eligieron con otro punto de inicio; siguen como candidatos de prueba y no se consideran reajustados ni validados para el disco nuevo.
+
+Se actualiza la app para mostrar las seis ventanas y los seis intervalos reportados por el firmware, ocultar inicialmente la RPM cruda con picos y enviar la figura seleccionada antes de armar un PID fisico desde reposo. El lanzador de escritorio aisla el complemento GTK incompatible cuando el esquema GNOME local carece de la clave `antialiasing`. Las capturas reales quedan bajo `tarea2/capturas/escritorio/reales`.
+
+En la captura `20261128_194828_971033`, el giro con servo a 45 grados mantiene lecturas validas durante seis segundos hasta aproximadamente 597 RPM. El ensayo fijo a 30 grados alcanza una ultima estimacion valida cercana a 188 RPM a los 1,9 segundos y luego no entrega nuevos pulsos aceptados. En la corrida PID lineal `20261128_193415_288993` aparecen rechazos de pulsos y saltos durante el frenado, huecos de medicion y un final `FALLO_MEDICION`. Con esta evidencia no se demuestra que las seis ventanas por si solas causen los huecos ni se confirma el instante fisico de parada. La revision del filtro de pulsos y de la accion del servo queda pendiente antes de declarar seguimiento lineal validado.
+
+Verificacion de este estado: pasan todas las secuencias host y las 26 pruebas de escritorio y panel; la prueba HTTP del panel requirio ejecutarse fuera del sandbox local porque este bloquea sockets. PlatformIO compila `esp32dev` con 26124 bytes de RAM y 303441 bytes de flash. `git diff --check` pasa. No se ha validado fisicamente el seguimiento lineal con esta configuracion.

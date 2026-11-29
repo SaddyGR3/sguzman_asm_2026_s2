@@ -38,16 +38,21 @@ int main() {
   pulso(periodo);
   assert(Medicion::leerLectura().valida);
   assert(Medicion::leerLectura().periodoUs==periodo*marcasPorVuelta);
-  if (marcasPorVuelta==2) {
-    // Dos sectores desiguales dan la misma vuelta de 40 ms en cada actualizacion.
-    Medicion::reiniciar();pulso(20000);pulso(16000);
+  if (marcasPorVuelta==2 || marcasPorVuelta==6) {
+    // Sectores desiguales dan la misma vuelta de 40 ms en cada actualizacion.
+    const uint32_t sectores[6]={
+        marcasPorVuelta==2 ? 16000U : 6000U,
+        marcasPorVuelta==2 ? 24000U : 7000U,
+        6000U,7000U,6000U,8000U};
+    Medicion::reiniciar();pulso(periodo);
+    for(int i=0;i<marcasPorVuelta-1;++i) pulso(sectores[i]);
     assert(!Medicion::leerLectura().valida);
     for (int i=0; i<12; ++i) {
-      pulso(i%2 ? 16000 : 24000);
+      pulso(sectores[(i+marcasPorVuelta-1)%marcasPorVuelta]);
       auto medida=Medicion::leerLectura();
       assert(medida.valida && medida.periodoUs==40000);
       assert(std::fabs(medida.rpm-1500)<.01f);
-      assert(std::fabs(medida.rpmCruda-medida.rpm)>100);
+      assert(std::fabs(medida.rpmCruda-medida.rpm)>70);
     }
     // Perder la cola obliga a empezar una nueva vuelta, sin unir lados de la pausa.
     for (uint32_t i=0;i<capacidadColaPulsos+4;++i) {

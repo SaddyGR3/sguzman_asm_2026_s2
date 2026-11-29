@@ -1,5 +1,7 @@
 # Herramientas del banco de frenado
 
+Para las pruebas vigentes con el disco de seis ventanas, el firmware actual corta el motor a 1200 RPM y comienza el ensayo a 1100 RPM. Las secciones siguientes documentan también capturas y configuraciones históricas con una y dos marcas.
+
 La aplicación de escritorio se abre con un solo archivo Python, sin navegador ni puerto web.
 
 ```fish

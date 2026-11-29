@@ -2,6 +2,8 @@
 
 Guía preparada el 25 de noviembre de 2026 a partir del firmware de la rama `dg/feat/control-frenado-pid`.
 
+**Actualización vigente del disco:** se usa un disco de MDF de seis ventanas y 12 cm de diámetro nominal. La configuración preparada usa seis detecciones por vuelta, corte de motor a **1200 RPM** e inicio del ensayo a **1100 RPM**, después de observar un techo cercano a 1274 RPM. Los apartados finales sobre una y dos marcas conservan el historial de ensayos anteriores y sus umbrales anteriores.
+
 Esta guía permite comprobar el montaje por etapas. Tener pruebas de software aprobadas no significa que la maqueta ya haya sido validada. Completa cada etapa antes de avanzar a la siguiente y conserva los registros de los intentos fallidos.
 
 ## Índice
@@ -30,12 +32,16 @@ La configuración está en `proyecto2/firmware/freno abs/include/configuracion.h
 |---|---|---|
 | Servo SG90 | GPIO18 | La posición inicial ordenada es 45 grados. |
 | Sensor KY-033 | GPIO34 | Se observan ambos bordes y se cuenta una marca completa. |
-| Marcas por vuelta | 1 | Es una suposición que se debe comprobar. |
+| Ventanas por vuelta | 6 | Se debe comprobar que el KY-033 produzca seis pulsos aceptados por vuelta. |
 | Señal del motor | GPIO25 hacia IN1 | El equipo comunicó IN2 a tierra en el AD70178. |
-| Control del motor | `controlMotorHabilitado = false` | El firmware no configura ni escribe GPIO25. |
+| Chip del módulo AD70178 | Pendiente de confirmar | La foto muestra +/−, MOTOR-A/B e IN1–IN4, sin ENA; la ficha de la placa compacta coincide con MX1508. Confirmar la marca física del chip. |
+| Motor SunFounder Kepler Kit | 3 V nominales; 1–6 V de operación | La ficha indica cerca de 70 mA sin carga y 800 mA bloqueado a 3 V. |
+| Fuente del motor | Solo alimenta el driver; indica 3,5 V, 1–1,1 A al ordenar giro y sigue en CV; mide 3,18 V en +/− del módulo girando | La lectura de corriente es consumo total de módulo y carga. Aislar primero el motor y luego la carga mecánica antes de subir tensión. |
+| Voltaje del motor | 1,25 V medidos entre sus dos cables girando | La caída de 1,93 V desde la entrada del módulo es grande. No aumentar la tensión hasta aclarar corriente y causa. |
+| Control del motor | `controlMotorHabilitado = true` | Hay que confirmar la actuación real del driver antes del ciclo automático. |
 | Actuacion PID | `actuacionPIDHabilitada = true` | Ensayo PI con Kp de 0,005, Ki de 0,004 y Kd en cero. |
 | Ganancias PID | Kp 0,005, Ki 0,004 y Kd 0 | Ajuste exploratorio pendiente de validar en la maqueta. |
-| Rango automático provisional | 15 a 45 grados | Hay que comprobar contacto, liberación y esfuerzo mecánico. |
+| Rango automático provisional | 25 a 45 grados | Hay que comprobar contacto, liberación y esfuerzo mecánico con el disco nuevo. |
 | Periodo PID provisional | 20 ms | Hay que comprobar su cumplimiento en la placa. |
 | Registro nominal | Cada 100 ms | Son unas diez publicaciones por segundo, sin garantizar diez mediciones nuevas. |
 
@@ -149,7 +155,7 @@ Las órdenes tienen el sentido esperado y la liberación es real. Si el rango ú
 5. Enviar `v` y restar el contador inicial al final.
 6. Repetir la comprobación.
 
-Con la configuracion actual de dos marcas por vuelta se esperan veinte pulsos adicionales en diez vueltas. Las capturas anteriores con una marca esperaban diez. Si el resultado no corresponde, revisar marcas, alineación, contraste, vibración y conexión antes de aceptar las RPM. No cambiar `marcasPorVuelta` para ocultar pulsos falsos.
+Con el disco nuevo se esperan sesenta pulsos adicionales en diez vueltas, siempre que el sensor vea una sola detección completa por ventana. Las capturas anteriores con dos marcas esperaban veinte. Si el resultado no corresponde, revisar ventanas, alineación, nivel activo del sensor, vibración y conexión antes de aceptar las RPM. No cambiar `marcasPorVuelta` para ocultar pulsos falsos.
 
 A velocidad manual muy baja, la medición puede aparecer antigua o sin señal. Para esta primera comprobación se usan los contadores, no la validez continua de las RPM.
 
@@ -217,7 +223,7 @@ El giro libre deja el freno liberado. Los efectos del motor y driver al apagarlo
 
 1. Elegir una duración de observación. Para observar una desaceleración lenta puede usarse `tiempo30000`, que son treinta segundos, antes de preparar.
 2. Elegir la duración en el panel.
-3. Pulsar Ciclo libre · sin freno o enviar `auto_fijo45`. El motor se apaga a 1400 RPM y el ensayo empieza al bajar a 1300 RPM.
+3. Pulsar Ciclo libre · sin freno mecánico o enviar `auto_fijo45`. El motor se apaga a 1200 RPM y el ensayo empieza al bajar a 1100 RPM. Identificar el chip del driver antes de interpretar el estado eléctrico de sus salidas al apagar.
 4. Comprobar `MOTOR_CMD` con valor cero, ángulo de 45 grados y modo `FIJO`.
 5. Observar y guardar la caída de velocidad. La línea azul y los cálculos PID son solo comparación y no mueven el freno.
 6. Conservar la captura hasta cubrir el tramo de velocidad que interesa estudiar.
@@ -237,7 +243,7 @@ Cuánto desacelera el sistema sin contacto de freno, qué velocidades se pueden 
 1. Elegir un ángulo ya comprobado físicamente. Empezar con contacto leve antes de probar el extremo de mayor frenado.
 2. Configurar la duración antes de preparar.
 3. Elegir el ángulo en el panel.
-4. Pulsar Iniciar ciclo fijo. El comando es `auto_fijoN`, sustituyendo N por ese ángulo. Inicia toda la secuencia y aplica el freno al bajar a 1300 RPM después del corte a 1400 RPM.
+4. Pulsar Iniciar ciclo fijo. El comando es `auto_fijoN`, sustituyendo N por ese ángulo. Inicia toda la secuencia y aplica el freno al bajar a 1100 RPM después del corte a 1200 RPM.
 5. Comprobar `ENSAYO_FIJO_INICIO`, apagado del motor y una orden angular constante durante el ensayo.
 6. Anotar vibraciones, desplazamiento del contacto, ruido del sensor y cambios visibles en la mecánica.
 7. Comprobar liberación al terminar o cancelar.
@@ -433,7 +439,7 @@ Los umbrales y tiempos están en configuracion.h. La simulación lee esos valore
 
 ## Actualizacion del arranque, marcas y final de FIJO
 
-Desde el 28 de noviembre la configuracion usa dos marcas por vuelta. Colocar las marcas aproximadamente opuestas, a media vuelta una de otra. Para un futuro disco de seis marcas igualmente espaciadas, cambiar unicamente marcasPorVuelta a seis en configuracion.h, compilar y cargar. El filtro de periodo se adapta automaticamente al limite provisional de 3000 RPM. Comprobar seis conteos por vuelta, marcas completas de al menos 100 microsegundos en cada nivel y RPM coherentes en todo el rango. No basta con que compile. El limite de un segundo sin pulsos se conserva y no permite medir giros arbitrariamente lentos.
+En la etapa histórica de dos marcas se colocaron aproximadamente opuestas. La actualización vigente de seis ventanas está descrita al inicio de esta guía. El filtro de periodo se adapta al limite provisional de 3000 RPM. Comprobar seis conteos por vuelta, niveles estables y RPM coherentes en todo el rango. El limite de un segundo sin pulsos se conserva y no permite medir giros arbitrariamente lentos.
 
 Para comprobar el arranque, detener el disco sobre la zona negra, esperar unos segundos y volver a girar. Debe reanclar sin calcular velocidad usando el tiempo detenido. Repetir con parada sobre zona libre. Confirmar ausencia de la lectura anomala cercana a cero seguida de un salto al arrancar. Al girar despacio pueden existir UNA_MARCA y SIN_SENAL sin RPM validas.
 

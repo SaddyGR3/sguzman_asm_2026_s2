@@ -5,8 +5,8 @@ namespace Configuracion {
 constexpr int pinServo = 18;
 constexpr int pinSensor = 34;
 constexpr int pinMotor = 25;
-// Dos marcas aproximadamente equidistantes. Cada marca genera una deteccion.
-constexpr int marcasPorVuelta = 2;
+// Disco MDF de seis ventanas, espaciadas 60 grados. Cada ventana debe dar una deteccion.
+constexpr int marcasPorVuelta = 6;
 constexpr int nivelMarcaSensor = LOW;
 // Valores provisionales para rechazar transiciones breves. Validar en maqueta.
 constexpr uint32_t minimoZonaLibreUs = 100;
@@ -18,15 +18,17 @@ constexpr int anguloMinimo = 0;
 constexpr int anguloMaximo = 90;
 constexpr int anguloLiberado = 45;
 // Rango provisional observado en maqueta. No limita la calibracion manual.
-// 45 liberado y 25 limite de frenado fuerte. Dos marcas aproximadamente opuestas.
+// 45 liberado y 25 limite de frenado fuerte. Revisar el contacto con el disco nuevo.
 constexpr int anguloMinimoEnsayo = 25;
 constexpr int anguloMaximoEnsayo = 45;
 constexpr uint32_t duracionEnsayoFijoMs = 10000;
 constexpr uint32_t duracionMinimaEnsayoMs = 100;
 constexpr uint32_t duracionMaximaEnsayoMs = 30000;
 constexpr uint32_t tiempoMaximoPreparacionMs = 60000;
-constexpr float rpmApagadoAutomatico = 1400.0f;
-constexpr float rpmInicioAutomatico = 1300.0f;
+// El montaje de seis ventanas se estabilizo cerca de 1274 RPM en dos preparaciones.
+// Estos umbrales provisionales permiten ensayar por debajo de ese techo observado.
+constexpr float rpmApagadoAutomatico = 1200.0f;
+constexpr float rpmInicioAutomatico = 1100.0f;
 constexpr uint32_t tiempoMaximoDescensoMs = 15000;
 static_assert(rpmApagadoAutomatico > rpmInicioAutomatico && rpmInicioAutomatico > 0,
               "Umbrales automaticos inconsistentes");

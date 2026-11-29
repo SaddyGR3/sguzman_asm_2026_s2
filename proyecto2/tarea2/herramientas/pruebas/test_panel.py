@@ -30,6 +30,16 @@ def esperar(condicion,segundos=3):
 
 
 class PruebasPanel(unittest.TestCase):
+    def test_configuracion_del_disco_reportada_por_firmware(self):
+        banco=Banco('/tmp/no-usado')
+        self.assertIsNone(banco.estado_actual()['marcas_por_vuelta'])
+        banco.fila('eventos',['100','MARCAS_POR_VUELTA','6'])
+        banco.fila('eventos',['100','MEDICION_INTERVALOS','6'])
+        estado=banco.estado_actual()
+        self.assertEqual((estado['marcas_por_vuelta'],estado['intervalos_medicion']),(6,6))
+        banco.fila('eventos',['200','MARCAS_POR_VUELTA','2'])
+        self.assertEqual(banco.estado_actual()['marcas_por_vuelta'],2)
+
     def test_simulacion_nativa_y_captura(self):
         s=Simulacion(FIRMWARE)
         self.addCleanup(s.cerrar)
@@ -200,7 +210,7 @@ class PruebasPanel(unittest.TestCase):
                 self.assertTrue(all(f[12]=='0' and f[14]=='nan' for f in descenso))
                 ensayo=[f for f in tabla if f[11]=='FIJO']
                 self.assertTrue(ensayo)
-                self.assertLessEqual(float(ensayo[0][2]),1300)
+                self.assertLessEqual(float(ensayo[0][2]),1100)
                 self.assertAlmostEqual(float(ensayo[0][14]),float(ensayo[0][2]),places=6)
                 self.assertEqual(sim.angulo,45)
                 self.assertEqual(sum('AUTO_MOTOR_OFF_RPM_X100' in e for e in eventos),1)

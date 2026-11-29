@@ -204,7 +204,7 @@ class VentanaBanco(QMainWindow):
             columna.addWidget(campo)
             fila_ganancias.addLayout(columna, 1)
         sim.addLayout(fila_ganancias)
-        sim.addWidget(self._ayuda('Ganancias solo de simulación. El objetivo debe superar 1400 RPM para completar el ciclo.'))
+        sim.addWidget(self._ayuda('Ganancias solo de simulación. El objetivo debe superar 1200 RPM para completar el ciclo.'))
         caja.addWidget(self.campos_sim)
         fila = QHBoxLayout()
         self.boton_conectar = self._boton('Conectar ESP32', self.conectar, 'principal')
@@ -244,7 +244,7 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.boton_preparar)
         fila.addWidget(self.boton_pid)
         caja.addLayout(fila)
-        self.boton_libre = self._boton('Ciclo libre · sin freno', lambda: self.iniciar_ciclo('auto_fijo45'))
+        self.boton_libre = self._boton('Ciclo libre · sin freno mecánico', lambda: self.iniciar_ciclo('auto_fijo45'))
         caja.addWidget(self.boton_libre)
         caja.addWidget(QLabel('Ángulo fijo · grados'))
         fila = QHBoxLayout()
@@ -255,7 +255,7 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.angulo_fijo)
         fila.addWidget(self.boton_fijo)
         caja.addLayout(fila)
-        caja.addWidget(self._ayuda('Apaga a 1400 RPM, espera con freno liberado y comienza el ensayo al bajar a 1300 RPM. La duración se envía al iniciar desde reposo.'))
+        caja.addWidget(self._ayuda('Apaga a 1200 RPM, espera con freno liberado y comienza el ensayo al bajar a 1100 RPM. La duración se envía al iniciar desde reposo.'))
         self.boton_cancelar = self._boton('Cancelar y liberar freno', lambda: self.enviar('cancelar'), 'cancelar')
         caja.addWidget(self.boton_cancelar)
         fila = QHBoxLayout()
@@ -355,7 +355,7 @@ class VentanaBanco(QMainWindow):
             tarjetas.addWidget(tarjeta, 0, columna)
         principal.addLayout(tarjetas)
         self.cruda = QCheckBox('Mostrar velocidad cruda · incluye picos')
-        self.cruda.setChecked(True)
+        self.cruda.setChecked(False)
         self.cruda.toggled.connect(self.redibujar)
         principal.addWidget(self.cruda)
         self.graficas = {}
@@ -538,7 +538,16 @@ class VentanaBanco(QMainWindow):
 
     def iniciar_ciclo(self, comando):
         estado = self.banco.estado_actual()
-        if estado.get('ultimo', {}).get('modo') not in ACTIVOS:
+        modo = estado.get('ultimo', {}).get('modo')
+        if comando == 'auto_pid' and estado.get('fuente') == 'ESP32':
+            seleccionada = self.curva.currentData()
+            if modo in ACTIVOS:
+                if estado.get('curva') != seleccionada:
+                    self.mensaje('La figura seleccionada no está confirmada en la ESP32. Cancela la preparación, aplica la figura y vuelve a iniciar.', error=True)
+                    return
+            elif not self.enviar('curva_' + seleccionada):
+                return
+        if modo not in ACTIVOS:
             if not self.enviar('tiempo' + str(round(self.duracion.value() * 1000))):
                 return
         self.enviar(comando)
@@ -633,6 +642,8 @@ class VentanaBanco(QMainWindow):
             ('RPM cruda', numero(d.get('rpm_cruda'))), ('RPM del CSV histórico', numero(d.get('rpm_csv'))),
             ('Antigüedad · ms', numero(d['antiguedad_us'] / 1000, 1) if d.get('antiguedad_us') is not None else '—'),
             ('Pulsos aceptados', numero(d.get('pulsos_aceptados'))), ('Pulsos cortos rechazados', numero(d.get('pulsos_rechazados'))),
+            ('Ventanas por vuelta · ESP32', numero(estado.get('marcas_por_vuelta'))),
+            ('Intervalos por medición · ESP32', numero(estado.get('intervalos_medicion'))),
             ('Saltos rechazados', numero(d.get('saltos_rechazados'))), ('Pérdidas de cola', numero(d.get('perdidos_cola'))),
             ('Último periodo rechazado · µs', numero(d.get('ultimo_periodo_rechazado_us'))),
             ('Intervalo PID · ms', numero(d['pid_dt_us'] / 1000, 1) if d.get('pid_dt_us') is not None else '—'),

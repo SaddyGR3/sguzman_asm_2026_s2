@@ -30,7 +30,7 @@ class Grafica(QWidget):
         self.angular = angular
         self.historia = []
         self.ventana = 30
-        self.mostrar_cruda = True
+        self.mostrar_cruda = False
         self._zona = QRectF()
         self._inicio = 0.0
         self._fin = 1.0
