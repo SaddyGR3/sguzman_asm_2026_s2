@@ -20,7 +20,7 @@ int main(int argc,char **argv){
  const std::string caso=argv[1];
  assert(Configuracion::marcasPorVuelta==6);
  assert(Configuracion::rpmCorteRapidoAnterior==1400 && Configuracion::rpmInicioRapidoAnterior==1300);
- assert(Configuracion::rpmApagadoAutomatico==1200 && Configuracion::rpmInicioAutomatico==1100);
+ assert(Configuracion::rpmApagadoAutomatico==1400 && Configuracion::rpmInicioAutomatico==1300);
  assert(Configuracion::anguloMinimoEnsayo==25);
  assert(Configuracion::actuacionPIDHabilitada && Configuracion::pidKp==0.005f);
  assert(Configuracion::pidKi==0.004f && Configuracion::pidKd==0);

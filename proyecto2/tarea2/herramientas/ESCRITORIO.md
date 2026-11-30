@@ -1,6 +1,6 @@
 # Aplicación de escritorio del banco de frenado
 
-La ventana nativa conserva la conexión serial, simulación, gráficas, ciclos automáticos y captura del banco. Usa PySide6 y comparte la clase Banco con el panel anterior. No abre navegador ni servidor HTTP. La ESP32 sigue ejecutando la medición y el control. Para usar el corte actual a 1200 RPM y el inicio a 1100 RPM hay que cargar el firmware actualizado a la placa.
+La ventana nativa conserva la conexión serial, simulación, gráficas, ciclos automáticos y captura del banco. Usa PySide6 y comparte la clase Banco con el panel anterior. No abre navegador ni servidor HTTP. La ESP32 sigue ejecutando la medición y el control. Para usar el corte actual a 1400 RPM y el inicio a 1300 RPM hay que cargar el firmware actualizado a la placa.
 
 ## Abrir con un archivo Python
 
@@ -24,7 +24,7 @@ En GNOME, si el esquema local de `xsettings` carece de la clave `antialiasing`, 
 2. Selecciona ESP32. La búsqueda periódica omite los puertos ttyS del sistema y elige automáticamente un único USB. Si hay varios, debes elegir. El campo sigue permitiendo un puerto manual.
 3. Pulsa Conectar ESP32. Buscar puertos no los abre ni inicia el motor. Abrir la conexión puede reiniciar la placa.
 4. Pulsa Consultar estado. Las órdenes y respuestas aparecen en Eventos y órdenes.
-5. Elige duración y ángulo, por ejemplo seis segundos y 30 grados, y pulsa Iniciar ciclo fijo. Con el firmware actualizado, el motor corta a 1200 RPM y el freno inicia al bajar a 1100 RPM.
+5. Elige duración y ángulo, por ejemplo seis segundos y 30 grados, y pulsa Iniciar ciclo fijo. Con el firmware actualizado, el motor corta a 1400 RPM y el freno inicia al bajar a 1300 RPM. La referencia lineal o exponencial se escala con las RPM medidas en ese instante.
 
 Los botones Encender motor y Apagar motor están en Control manual y calibración. Se conserva el campo para otros comandos y el diagnóstico GPIO34. El ensayo automático mantiene el rango de 15 a 45 grados y la calibración manual conserva de 0 a 90 grados. Las ganancias físicas permanecen en el firmware, sin cambiarlas desde esta ventana.
 

@@ -66,7 +66,7 @@ int main() {
     pulso(20000);assert(Medicion::leerLectura().valida);
   }
   if (marcasPorVuelta==6) {
-    // El futuro corte a 1400 sigue dentro del filtro; un falso pulso a 2000 no.
+    // El corte a 1400 sigue dentro del filtro; un falso pulso a 2000 no.
     Medicion::reiniciar();
     const uint32_t periodo1400 = 60000000U / (1400U * marcasPorVuelta);
     for (int i=0;i<2*marcasPorVuelta;++i) pulso(periodo1400);

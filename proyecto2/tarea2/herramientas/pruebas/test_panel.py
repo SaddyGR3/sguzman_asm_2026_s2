@@ -210,7 +210,7 @@ class PruebasPanel(unittest.TestCase):
                 self.assertTrue(all(f[12]=='0' and f[14]=='nan' for f in descenso))
                 ensayo=[f for f in tabla if f[11]=='FIJO']
                 self.assertTrue(ensayo)
-                self.assertLessEqual(float(ensayo[0][2]),1100)
+                self.assertLessEqual(float(ensayo[0][2]),1300)
                 self.assertAlmostEqual(float(ensayo[0][14]),float(ensayo[0][2]),places=6)
                 self.assertEqual(sim.angulo,45)
                 self.assertEqual(sum('AUTO_MOTOR_OFF_RPM_X100' in e for e in eventos),1)

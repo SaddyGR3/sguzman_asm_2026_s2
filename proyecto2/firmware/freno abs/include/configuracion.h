@@ -25,10 +25,10 @@ constexpr uint32_t duracionEnsayoFijoMs = 10000;
 constexpr uint32_t duracionMinimaEnsayoMs = 100;
 constexpr uint32_t duracionMaximaEnsayoMs = 30000;
 constexpr uint32_t tiempoMaximoPreparacionMs = 60000;
-// Conservar ambos perfiles: cambiar solo perfilVelocidad cuando el montaje
-// permita volver a alcanzar el corte de 1400 RPM.
+// Con 4 V en la alimentacion del driver, el montaje alcanza 1400 RPM.
+// Conservar el perfil de 1200/1100 para repetir las pruebas anteriores.
 enum class PerfilVelocidad { DiscoActual, RapidoAnterior };
-constexpr PerfilVelocidad perfilVelocidad = PerfilVelocidad::DiscoActual;
+constexpr PerfilVelocidad perfilVelocidad = PerfilVelocidad::RapidoAnterior;
 constexpr float rpmCorteDiscoActual = 1200.0f;
 constexpr float rpmInicioDiscoActual = 1100.0f;
 constexpr float rpmCorteRapidoAnterior = 1400.0f;
