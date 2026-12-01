@@ -1,6 +1,7 @@
 #include "medicion.h"
 #include "configuracion.h"
 #include "detector_marca.h"
+#include "registro.h"
 #include <math.h>
 
 namespace Medicion {
@@ -21,7 +22,11 @@ uint32_t periodoValidadoUs = 0, ultimaValidaUs = 0, ultimaValidaMs = 0;
 uint32_t periodosVuelta[marcasPorVuelta] = {};
 uint32_t indiceVuelta = 0, intervalosVuelta = 0, sumaVueltaUs = 0, periodoMedicionUs = 0;
 uint32_t inicioRpmUs = 0;
+Pulso pulsoFusionPendiente = {};
+bool hayFusionPendiente = false;
+uint32_t fusionPendienteMs = 0;
 void limpiarVentana() {
+  hayFusionPendiente = false;
   indiceVuelta = intervalosVuelta = sumaVueltaUs = 0;
 }
 bool inicioDisponible = false, hayValidacion = false, sospechosa = false;
@@ -98,6 +103,21 @@ bool extraer(Pulso &p) {
   p.tipo = cola[lecturaCola].tipo;
   lecturaCola = (lecturaCola + 1) % capacidadColaPulsos;
   interrupts();
+  return true;
+}
+
+// Conserva las confirmaciones de cambios sostenidos al descartar la fusion.
+bool confirmarSalto(const Pulso &p) {
+  ultimoRechazadoUs = p.periodoUs;
+  sospechosa = true;
+  const uint32_t diferencia = p.periodoUs > periodoPendienteUs
+      ? p.periodoUs - periodoPendienteUs : periodoPendienteUs - p.periodoUs;
+  const bool consistente = confirmaciones != 0 &&
+      static_cast<uint64_t>(diferencia) * 100 <=
+      static_cast<uint64_t>(periodoPendienteUs) * toleranciaConfirmacionPorcentaje;
+  confirmaciones = consistente ? confirmaciones + 1 : 1;
+  periodoPendienteUs = p.periodoUs;
+  if (confirmaciones < confirmacionesSalto) { limpiarVentana(); ++saltos; return false; }
   return true;
 }
 
@@ -195,6 +215,11 @@ void reiniciar() {
 }
 
 void actualizar() {
+  if (hayFusionPendiente &&
+      (millis() - fusionPendienteMs > tiempoSinPulsoParaCeroUs / 1000U ||
+       micros() - pulsoFusionPendiente.instanteUs > tiempoSinPulsoParaCeroUs)) {
+    hayFusionPendiente = false;
+  }
   noInterrupts();
   const uint32_t descartados = perdidos;
   interrupts();
@@ -234,20 +259,34 @@ void actualizar() {
       confirmaciones = 0;
       continue;
     }
+    if (hayFusionPendiente) {
+      const Pulso pendiente = pulsoFusionPendiente;
+      hayFusionPendiente = false;
+      const uint64_t fusion = static_cast<uint64_t>(pendiente.periodoUs) + p.periodoUs;
+      const uint64_t huecoAnterior = periodosVuelta[indiceVuelta];
+      // Comparar con el mismo sector, no con el ultimo intervalo (sectores desiguales).
+      if (instanteMs - fusionPendienteMs <= tiempoSinPulsoParaCeroUs / 1000U &&
+          p.instanteUs - pendiente.instanteUs <= tiempoSinPulsoParaCeroUs &&
+          fusion * 10 >= huecoAnterior * 8 && fusion * 10 <= huecoAnterior * 15) {
+        aceptar({p.instanteUs, static_cast<uint32_t>(fusion), 2});
+        Registro::emitirEvento("MEDICION_PULSO_FUSIONADO", static_cast<int>(fusion), p.instanteUs);
+        continue;
+      }
+      // La suma no encaja: procesar tambien el primer fragmento como salto real.
+      confirmarSalto(pendiente);
+    }
     const bool aumentoBrusco = hayValidacion &&
         static_cast<uint64_t>(periodoValidadoUs) * factorSaltoDenominador >
         static_cast<uint64_t>(p.periodoUs) * factorSaltoNumerador;
     if (aumentoBrusco) {
-      ultimoRechazadoUs = p.periodoUs;
-      sospechosa = true;
-      const uint32_t diferencia = p.periodoUs > periodoPendienteUs
-          ? p.periodoUs - periodoPendienteUs : periodoPendienteUs - p.periodoUs;
-      const bool consistente = confirmaciones != 0 &&
-          static_cast<uint64_t>(diferencia) * 100 <=
-          static_cast<uint64_t>(periodoPendienteUs) * toleranciaConfirmacionPorcentaje;
-      confirmaciones = consistente ? confirmaciones + 1 : 1;
-      periodoPendienteUs = p.periodoUs;
-      if (confirmaciones < confirmacionesSalto) { limpiarVentana(); ++saltos; continue; }
+      // La fusion por hueco solo aplica a discos con varios sectores y vuelta completa.
+      if (marcasPorVuelta > 1 && intervalosVuelta == marcasPorVuelta && confirmaciones == 0) {
+        pulsoFusionPendiente = p;
+        fusionPendienteMs = instanteMs;
+        hayFusionPendiente = true;
+        continue;
+      }
+      if (!confirmarSalto(p)) continue;
       // Permite recuperar un cambio sostenido. No certifica su origen fisico.
     }
     aceptar(p);

@@ -80,6 +80,16 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
             str(pruebas / "marcas_config_test.cpp"), "-o", str(prueba_marcas),
         ], check=True)
         subprocess.run([str(prueba_marcas)], check=True)
+    prueba_fusion = trabajo / "medicion_fusion"
+    subprocess.run([
+        "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(proyecto / "include"),
+        *map(str, sorted((proyecto / "src").glob("*.cpp"))),
+        str(pruebas / "medicion_fusion_test.cpp"), "-o", str(prueba_fusion),
+    ], check=True)
+    for caso in ("fusion", "wrap", "limite_inferior", "limite_superior", "no_calza",
+                 "no_calza_superior", "sostenido", "reinicio", "silencio", "desbordamiento", "caducidad_wrap"):
+        subprocess.run([str(prueba_fusion), caso], check=True)
     prueba_actual = trabajo / "pid_config_actual"
     subprocess.run([
         "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
