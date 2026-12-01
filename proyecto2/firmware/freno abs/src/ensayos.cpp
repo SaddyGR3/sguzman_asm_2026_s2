@@ -26,6 +26,10 @@ float rpmInicialFijo = 0;
 uint32_t ultimaMuestraFijoUs = 0, muestrasFijo = 0;
 bool bajaVelocidadFijo = false, avisoPosibleParada = false;
 bool confirmandoFin = false;
+bool confiablePid = false;
+float ultimaRpmPid = 0;
+uint32_t ultimoRechazoUs = 0;
+float ultimaRpmRechazada = NAN;
 uint32_t inicioConfirmacionMs = 0;
 bool preparacionAutomatica = false, ensayoArmado = false;
 Estado modoArmado = Estado::Fijo;
@@ -71,6 +75,7 @@ const char *nombreEstado() {
 
 
 Estado leerEstado() { return estado; }
+bool lecturaPidConfiable() { return confiablePid; }
 
 bool estaActivo() {
   return estado == Estado::Preparacion || estado == Estado::DescensoLibre ||
@@ -191,6 +196,10 @@ void iniciarEnsayo(Estado modo, int angulo, bool automatico = false) {
   ++numeroEnsayo;
   inicioEnsayoMs = millis();
   rpmInicialFijo = lectura.rpm;
+  ultimaRpmPid = lectura.rpm;
+  confiablePid = true;
+  ultimaRpmRechazada = NAN;
+  ultimoRechazoUs = 0;
   ultimaMuestraFijoUs = lectura.instanteUs;
   muestrasFijo = 0;
   bajaVelocidadFijo = avisoPosibleParada = false;
@@ -308,6 +317,18 @@ void actualizar() {
   const uint32_t ahora = millis();
   if (estaActivo()) {
     const Medicion::Lectura l = Medicion::leerLectura();
+    if (estado == Estado::Pid) {
+      const float rpm = l.valida ? l.rpm : l.rpmCruda;
+      const bool salto = isfinite(rpm) && rpm > ultimaRpmPid + saltoMaximoPidRpm;
+      confiablePid = l.valida && isfinite(l.rpm) && l.rpm >= 0 && !salto;
+      if (salto && (l.instanteUs != ultimoRechazoUs || rpm != ultimaRpmRechazada)) {
+        // Valor del evento en RPM; un evento por muestra, sin inundar cada loop.
+        Registro::emitirEvento("PID_LECTURA_RECHAZADA_RPM", static_cast<int>(rpm), micros());
+        ultimoRechazoUs = l.instanteUs;
+        ultimaRpmRechazada = rpm;
+      }
+      if (confiablePid) ultimaRpmPid = l.rpm;
+    }
     if (estado == Estado::Fijo && l.valida && l.instanteUs != ultimaMuestraFijoUs) {
       ultimaMuestraFijoUs = l.instanteUs;
       ++muestrasFijo;
@@ -329,12 +350,18 @@ void actualizar() {
     // Conserva la duracion de FIJO y sus NaN. No confirma parada ni autoriza al PID.
     const bool gracia = posibleParada || (estado == Estado::Preparacion &&
                         ahora - inicioPreparacionMs < graciaMedicionPreparacionMs);
-    if (l.valida || gracia) esperandoRecuperacion = false;
+    const bool confiable = estado == Estado::Pid ? confiablePid : l.valida;
+    if (confiable || gracia) esperandoRecuperacion = false;
     else if (!esperandoRecuperacion) {
       esperandoRecuperacion = true;
       inicioInvalidaMs = ahora;
     } else if (ahora - inicioInvalidaMs >= falloMedicionPersistenteMs) {
-      terminar(Estado::Fallo, "FALLO_MEDICION");
+      // Parada inferida por referencia y perdida persistente, no una RPM cero medida.
+      const bool paradaPid = estado == Estado::Pid && !Motor::estaEncendido() &&
+          (ahora - inicioEnsayoMs >= duracionMs ||
+           Referencia::evaluar(ahora) <= rpmPosibleParadaPid);
+      terminar(paradaPid ? Estado::Finalizado : Estado::Fallo,
+               paradaPid ? "ENSAYO_PID_FIN_PARADA" : "FALLO_MEDICION");
       return;
     }
   }
@@ -383,7 +410,7 @@ void actualizar() {
         "ENSAYO_FIN_DURACION_SIN_SENAL" : "ENSAYO_FIN_DURACION");
   } else if (estado == Estado::Pid && ahora - inicioEnsayoMs >= duracionMs) {
     const Medicion::Lectura l = Medicion::leerLectura();
-    if (l.valida && l.rpm <= rpmFinPid) {
+    if (confiablePid && l.rpm <= rpmFinPid) {
       if (!confirmandoFin) { confirmandoFin = true; inicioConfirmacionMs = ahora; }
       else if (ahora - inicioConfirmacionMs >= confirmacionFinPidMs) {
         terminar(Estado::Finalizado, "ENSAYO_PID_FIN_BAJA_RPM");
@@ -391,7 +418,8 @@ void actualizar() {
       }
     } else confirmandoFin = false;
     if (ahora - inicioEnsayoMs - duracionMs >= tiempoExtraFinPidMs)
-      terminar(Estado::Fallo, "PID_FIN_NO_CONFIRMADO");
+      terminar(confiablePid ? Estado::Fallo : Estado::Finalizado,
+               confiablePid ? "PID_FIN_NO_CONFIRMADO" : "ENSAYO_PID_FIN_PARADA");
   }
 }
 }

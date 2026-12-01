@@ -18,8 +18,8 @@ constexpr int anguloMinimo = 0;
 constexpr int anguloMaximo = 90;
 constexpr int anguloLiberado = 45;
 // Rango provisional observado en maqueta. No limita la calibracion manual.
-// 45 liberado y 25 limite de frenado fuerte. Revisar el contacto con el disco nuevo.
-constexpr int anguloMinimoEnsayo = 25;
+// 45 liberado y 32 limite medido para proteger la esponja de la zapata.
+constexpr int anguloMinimoEnsayo = 32;
 constexpr int anguloMaximoEnsayo = 45;
 constexpr uint32_t duracionEnsayoFijoMs = 10000;
 constexpr uint32_t duracionMinimaEnsayoMs = 100;
@@ -76,6 +76,9 @@ constexpr uint32_t toleranciaConfirmacionPorcentaje = 20;
 
 // Actuacion fisica habilitada. Ajuste PI exploratorio, pendiente de evaluar.
 constexpr bool actuacionPIDHabilitada = true;
+// Solo PID: conservar la accion ante ruido y admitir parada con senal perdida al final.
+constexpr float saltoMaximoPidRpm = 150.0f;
+constexpr float rpmPosibleParadaPid = 350.0f;
 constexpr float rpmFinPid = 100.0f;
 constexpr uint32_t confirmacionFinPidMs = 300;
 constexpr uint32_t tiempoExtraFinPidMs = 2000;

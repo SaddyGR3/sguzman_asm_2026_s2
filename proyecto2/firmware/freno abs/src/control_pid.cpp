@@ -51,7 +51,12 @@ void actualizar() {
   const float referencia = Referencia::evaluar(instanteReferenciaMs);
   const bool anticipado = actuando && anticipacionActiva();
   const float base = anticipado ? calcularAccionBase(instanteReferenciaMs) : 0;
-  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, l.valida}, ahora, base, anticipado);
+  const bool valida = actuando ? Ensayos::lecturaPidConfiable() : l.valida;
+  if (actuando && !valida) {
+    controlador.suspenderMedicion();
+    return; // Conservar accion e integral; Ensayos resuelve la perdida persistente.
+  }
+  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, valida}, ahora, base, anticipado);
   if (calculado) tiempoCalculoUs = micros() - inicioCalculo;
   if (!actuando) return; // El ensayo fijo conserva su angulo.
   const PID::Resultado &r = controlador.leer();
@@ -61,8 +66,8 @@ void actualizar() {
     return;
   }
   if (r.estado == PID::Estado::MedicionInvalida) {
-    // Liberar durante la espera. El fallo persistente lo gestiona el ensayo.
-    Freno::aplicarAccion(0);
+    // Mantener la ultima accion: una lectura falsa no debe soltar la zapata.
+    // El ensayo decide recuperacion, parada o fallo persistente.
   } else if (r.estado == PID::Estado::TiempoExcedido) {
     Registro::emitirEvento("PID_RETRASO_US", static_cast<int>(r.dtUs), micros());
     Ensayos::fallarControl("PID_FALLO_TIEMPO");

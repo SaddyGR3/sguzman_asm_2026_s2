@@ -25,6 +25,8 @@ void configurarDuracion(int duracionMs);
 void configurarReferencia(int tipo);
 void cancelar();
 void actualizar();
+// Evaluada en actualizar(), antes de ejecutar ControlPID. No modifica Medicion.
+bool lecturaPidConfiable();
 void informarEstado();
 Estado leerEstado();
 const char *nombreEstado();

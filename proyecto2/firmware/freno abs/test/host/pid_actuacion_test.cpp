@@ -43,23 +43,23 @@ int main(int argc,char **argv){
    assert(Ensayos::leerEstado()==E::Preparacion);
    assert(Serial.salida.find("PID_GANANCIAS_NO_CONFIGURADAS")!=std::string::npos);
  }else if(caso=="conversion"){
-   assert(Freno::anguloParaAccion(0)==45 && Freno::anguloParaAccion(1)==25);
-   assert(Freno::anguloParaAccion(-1)==45 && Freno::anguloParaAccion(2)==25);
-   assert(Freno::anguloParaAccion(.5f)==35);
+   assert(Freno::anguloParaAccion(0)==45 && Freno::anguloParaAccion(1)==32);
+   assert(Freno::anguloParaAccion(-1)==45 && Freno::anguloParaAccion(2)==32);
+   assert(Freno::anguloParaAccion(.5f)==39);
    const auto n=posiciones.size();
    assert(!Freno::aplicarAccion(NAN) && posiciones.size()==n);
-   assert(Freno::aplicarAccion(1) && Freno::leerAngulo()==25);
+   assert(Freno::aplicarAccion(1) && Freno::leerAngulo()==32);
    assert(Freno::leerAccionAplicada()==1);
    const auto m=posiciones.size();
    assert(Freno::aplicarAccion(1) && posiciones.size()==m);
    assert(Freno::aplicarAccion(.5f));
-   assert(std::fabs(Freno::leerAccionAplicada()-10.0f/20)<0.001f);
+   assert(std::fabs(Freno::leerAccionAplicada()-6.0f/13)<0.001f);
  }else if(caso=="normal" || caso=="reloj" || caso=="telemetria"){
    comando("pid");assert(Ensayos::leerEstado()==E::Reposo);
    iniciar();assert(Ensayos::leerEstado()==E::Pid && !Motor::estaEncendido());
-   for(int i=0;i<20;i++){pulso();assert(Freno::leerAngulo()>=25 && Freno::leerAngulo()<=45);}
+   for(int i=0;i<20;i++){pulso();assert(Freno::leerAngulo()>=32 && Freno::leerAngulo()<=45);}
    assert(Freno::leerAngulo()<45 && Freno::leerAccionAplicada()>0);
-   comando("g90");comando("r");comando("motor_on");comando("fijo30");
+   comando("g90");comando("r");comando("motor_on");comando("fijo32");
    assert(Ensayos::leerEstado()==E::Pid && !Motor::estaEncendido());
    if(caso=="telemetria"){std::cout<<Serial.salida;return 0;}
    comando("cancelar");parada(E::Cancelado);assert(!Referencia::disponible());
@@ -72,8 +72,9 @@ int main(int argc,char **argv){
    assert(Freno::leerAccionAplicada()==0);
  }else if(caso=="medicion"){
    iniciar();for(int i=0;i<10;i++)pulso();
+   const int anterior=Freno::leerAngulo();
    pulso(25000);assert(!ControlPID::leer().disponible);
-   assert(Freno::leerAngulo()==45 && Freno::leerAccionAplicada()==0);
+   assert(Freno::leerAngulo()==anterior);
    pulso();avanzar(20000);assert(ControlPID::leer().disponible);
    assert(Ensayos::leerEstado()==E::Pid);
    avanzar(2000000);parada(E::Fallo);
@@ -82,7 +83,7 @@ int main(int argc,char **argv){
    iniciar();relojUs+=200000;loop();parada(E::Fallo);
    assert(Serial.salida.find("PID_FALLO_TIEMPO")!=std::string::npos);
    assert(Serial.salida.find("PID_RETRASO_US,200000")!=std::string::npos);
- }else if(caso=="sin_confirmacion"){
+ }else if(caso=="sin_confirmacion_alta"){
    iniciar(1000);for(int i=0;i<20;i++)pulso();
    assert(Ensayos::leerEstado()==E::Pid); // No basta terminar el reloj.
    for(int i=0;i<40;i++)pulso();
