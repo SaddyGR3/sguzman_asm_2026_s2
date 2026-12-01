@@ -383,6 +383,8 @@ class VentanaBanco(QMainWindow):
             titulo.setObjectName('nombreTarjeta')
             valor = QLabel('—')
             valor.setObjectName('valorTarjeta')
+            if clave == 'error_rpm':
+                valor.setWordWrap(True)
             etiqueta = QLabel(unidad)
             etiqueta.setObjectName('unidadTarjeta')
             etiqueta.setWordWrap(True)
@@ -755,6 +757,10 @@ class VentanaBanco(QMainWindow):
         for clave, etiqueta in self.valores.items():
             valor = d.get(clave) if clave != 'tiempo' else (d['tiempo_ensayo_ms'] / 1000 if d.get('tiempo_ensayo_ms') is not None else None)
             etiqueta.setText(numero(valor, 2 if clave == 'u_aplicada' else 1 if clave == 'tiempo' else 0))
+        resumen = estado.get('resumen_ensayo')
+        if resumen:
+            self.valores['error_rpm'].setText(resumen['texto'])
+        self.unidades['error_rpm'].setText(resumen['detalle'] if resumen else 'medida − referencia')
         self.unidades['rpm_mostrada'].setText('RPM · cero estimado' if d.get('cero_estimado') else 'RPM')
         campos = [
             ('Modo', d.get('modo', '—')), ('Medición', d.get('estado_medicion', '—')),

@@ -80,6 +80,8 @@ class Banco:
         self.historia=deque(maxlen=3000)
         self.eventos=deque(maxlen=160)
         self.ultimo={}
+        self.ensayo_error=None
+        self.resumen_ensayo=None
         self.fuente='SIN CONEXION'
         self.curva='lineal'
         self.marcas_por_vuelta=None
@@ -116,6 +118,40 @@ class Banco:
             self.eventos.append(dict(id=self.secuencia,hora=ahora().strftime('%H.%M.%S'),texto=str(texto)))
         self.publicar_terminal(texto)
 
+    def _evento_ensayo(self, nombre, numero):
+        if nombre in ('ENSAYO_PID_INICIO', 'ENSAYO_FIJO_INICIO'):
+            self.ensayo_error = dict(modo='PID' if nombre == 'ENSAYO_PID_INICIO' else 'FIJO',
+                numero=int(numero), muestras=0, cuadrados=0.0, absolutos=0.0, porcentajes=0.0)
+            self.resumen_ensayo = None
+        elif self.ensayo_error is not None and (
+                nombre.startswith(('ENSAYO_PID_FIN_', 'ENSAYO_FIN_', 'FALLO_')) or
+                nombre in ('ENSAYO_CANCELADO', 'PID_FIN_NO_CONFIRMADO')):
+            ensayo = self.ensayo_error
+            n = ensayo['muestras']
+            rmse = math.sqrt(ensayo['cuadrados'] / n) if n else None
+            mae = ensayo['absolutos'] / n if n else None
+            porcentaje = ensayo['porcentajes'] / n if n else None
+            identidad = f"ensayo {ensayo['modo']} #{ensayo['numero']}"
+            texto = f'{porcentaje:.1f} %' if n else '—'
+            detalle = f'error promedio · {identidad}'
+            self.resumen_ensayo = dict(modo=ensayo['modo'], numero=ensayo['numero'], muestras=n,
+                rmse=rmse, mae=mae, porcentaje=porcentaje, texto=texto, detalle=detalle)
+            self.ensayo_error = None
+            rmse_texto = f'{rmse:.1f} RPM' if n else '— RPM'
+            self.evento(f'{identidad} · error promedio {texto} · RMSE {rmse_texto}' +
+                ('' if n else ' · sin muestras válidas'))
+
+    def _acumular_error(self, d):
+        ensayo = self.ensayo_error
+        if ensayo is None or d.get('modo') != ensayo['modo'] or d.get('estado_medicion') != 'RECIENTE':
+            return
+        error, referencia, rpm = (d.get(k, math.nan) for k in ('error_rpm', 'referencia_rpm', 'rpm_validada'))
+        if all(math.isfinite(v) for v in (error, referencia, rpm)) and referencia > 300:
+            ensayo['muestras'] += 1
+            ensayo['cuadrados'] += error * error
+            ensayo['absolutos'] += abs(error)
+            ensayo['porcentajes'] += abs(error) / referencia * 100
+
     def fila(self,tipo,fila):
         with self.lock:
             self.recibido=time.monotonic()
@@ -148,7 +184,9 @@ class Banco:
                     if 1<=valor<=64:
                         if fila[1]=='MARCAS_POR_VUELTA': self.marcas_por_vuelta=valor
                         else: self.intervalos_medicion=valor
-                self.evento(' · '.join(fila)); return
+                self.evento(' · '.join(fila))
+                self._evento_ensayo(fila[1], fila[2])
+                return
             if tipo=='datos':
                 self.angulo=int(fila[2])
                 # El CSV antiguo no certifica validez y no se usa como RPM validada.
@@ -157,6 +195,7 @@ class Banco:
             for k,v in list(d.items()):
                 if k not in {'estado_medicion','modo','pid_estado'}:
                     d[k]=float(v) if v else math.nan
+            self._acumular_error(d)
             self.diagnosticado=time.monotonic()
             d['rpm_csv']=self.rpm_csv
             d['angulo']=self.angulo
@@ -208,6 +247,7 @@ class Banco:
                 marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
                 ganancias_pid=self.ganancias_pid,confirmaciones_ganancias_pid=self.confirmaciones_ganancias_pid,
                 perfil_inicio_rpm=self.perfil_inicio_rpm,confirmacion_perfil=self.confirmacion_perfil,
+                resumen_ensayo=self.resumen_ensayo,
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -250,6 +290,7 @@ class Banco:
                 self.confirmaciones_ganancias_pid={}
                 self.perfil_inicio_rpm=None
                 self.confirmacion_perfil=None
+                self.ensayo_error=None; self.resumen_ensayo=None
                 self.historia.clear(); self.ultimo={}; self.angulo=None; self.recibido=None
                 self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
                 self.diagnosticado=None; self.rpm_csv=None
