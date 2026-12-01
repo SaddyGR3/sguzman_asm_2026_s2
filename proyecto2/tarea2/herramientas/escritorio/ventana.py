@@ -83,6 +83,7 @@ class VentanaBanco(QMainWindow):
         self.vista = None
         self.pausado = False
         self.ultimo_evento = 0
+        self._confirmaciones_pid_vistas = {}
         self._puertos = None
         self._cierre_al_terminar = False
         self._espera_cancelacion = None
@@ -282,6 +283,10 @@ class VentanaBanco(QMainWindow):
         caja_pid.addWidget(self.boton_ganancias_pid)
         self.estado_ganancias_pid = self._ayuda('Confirmadas ESP32 · sin confirmar')
         caja_pid.addWidget(self.estado_ganancias_pid)
+        self.estado_envio_ganancias_pid = self._ayuda('Esperando confirmación de la ESP32.')
+        caja_pid.addWidget(self.estado_envio_ganancias_pid)
+        for campo in self.ganancias_pid.values():
+            campo.valueChanged.connect(self._marcar_ganancias_pid)
 
         _, caja = self._grupo('Control manual y calibración', controles)
         fila = QHBoxLayout()
@@ -551,6 +556,37 @@ class VentanaBanco(QMainWindow):
             self.mensaje(str(exc), error=True)
             return False
 
+    def _actualizar_ganancias_pid(self, estado):
+        confirmadas = estado.get('ganancias_pid', {})
+        revisiones = estado.get('confirmaciones_ganancias_pid', {})
+        for clave, campo in self.ganancias_pid.items():
+            if clave not in confirmadas:
+                self._confirmaciones_pid_vistas.pop(clave, None)
+                continue
+            confirmacion = (revisiones.get(clave), confirmadas[clave])
+            if self._confirmaciones_pid_vistas.get(clave) != confirmacion:
+                # Consumir la confirmacion incluso con foco: conservar el borrador al salir.
+                self._confirmaciones_pid_vistas[clave] = confirmacion
+                if not (campo.hasFocus() or campo.lineEdit().hasFocus()):
+                    campo.setValue(confirmadas[clave])
+        self.estado_ganancias_pid.setText('Confirmadas ESP32 · ' + ' · '.join(
+            nombre + ' ' + (format(confirmadas[clave], '.6f') if clave in confirmadas else 'sin confirmar')
+            for nombre, clave in (('Kp', 'kp'), ('Ki', 'ki'), ('Kd', 'kd'))))
+        self._marcar_ganancias_pid()
+
+    def _marcar_ganancias_pid(self):
+        confirmadas = (self.actual or {}).get('ganancias_pid', {})
+        pendientes = [clave.capitalize() for clave, campo in self.ganancias_pid.items()
+            if clave in confirmadas and round(campo.value() * 1000000) != round(confirmadas[clave] * 1000000)]
+        if pendientes:
+            texto = 'Sin enviar · ' + ', '.join(pendientes)
+        elif len(confirmadas) < len(self.ganancias_pid):
+            texto = 'Esperando confirmación de la ESP32.'
+        else:
+            texto = 'Ganancias confirmadas.'
+        self.estado_envio_ganancias_pid.setText(texto)
+        self.estado_envio_ganancias_pid.setStyleSheet('color: #a65d00; font-weight: 600;' if pendientes else '')
+
     def enviar_ganancias_pid(self):
         estado = self.banco.estado_actual()
         if not estado.get('activo') or estado.get('fuente') != 'ESP32' or estado.get('ultimo', {}).get('modo') in ACTIVOS:
@@ -629,10 +665,7 @@ class VentanaBanco(QMainWindow):
         estado = self.banco.estado_actual()
         self.actual = estado
         d = estado.get('ultimo', {})
-        confirmadas = estado.get('ganancias_pid', {})
-        self.estado_ganancias_pid.setText('Confirmadas ESP32 · ' + ' · '.join(
-            nombre + ' ' + (format(confirmadas[clave], '.6f') if clave in confirmadas else 'sin confirmar')
-            for nombre, clave in (('Kp', 'kp'), ('Ki', 'ki'), ('Kd', 'kd'))))
+        self._actualizar_ganancias_pid(estado)
         edad = estado.get('edad_diag_s')
         calidad = 'esperando diagnóstico' if edad is None else 'diagnóstico hace ' + numero(edad, 1) + ' s'
         if estado.get('activo') and (edad is None or edad > 1):

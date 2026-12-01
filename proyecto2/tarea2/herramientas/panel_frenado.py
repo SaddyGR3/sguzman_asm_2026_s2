@@ -85,6 +85,7 @@ class Banco:
         self.marcas_por_vuelta=None
         self.intervalos_medicion=None
         self.ganancias_pid={}
+        self.confirmaciones_ganancias_pid={}
         self.estado='DESCONECTADO'
         self.error=''
         self.carpeta=''
@@ -123,6 +124,8 @@ class Banco:
                         clave = fila[1].split('_')[1].lower()
                         if 0 <= valor <= {'kp': .1, 'ki': .1, 'kd': .01}[clave]:
                             self.ganancias_pid[clave] = valor
+                            # Identifica cada confirmacion, aunque repita el mismo valor.
+                            self.confirmaciones_ganancias_pid[clave] = self.secuencia + 1
                     except ValueError:
                         pass
                 if fila[1]=='REFERENCIA_TIPO':
@@ -193,7 +196,7 @@ class Banco:
             edad=None if self.recibido is None else time.monotonic()-self.recibido
             return limpiar(dict(fuente=self.fuente,curva=self.curva,conexion=self.estado,error=self.error,
                 marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
-                ganancias_pid=self.ganancias_pid,
+                ganancias_pid=self.ganancias_pid,confirmaciones_ganancias_pid=self.confirmaciones_ganancias_pid,
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -233,6 +236,7 @@ class Banco:
                 self.fuente=fuente; self.curva=curva if simulador else None; self.estado='CONECTADO'; self.error=''; self.carpeta=str(carpeta)
                 self.marcas_por_vuelta=None; self.intervalos_medicion=None
                 self.ganancias_pid={}
+                self.confirmaciones_ganancias_pid={}
                 self.historia.clear(); self.ultimo={}; self.angulo=None; self.recibido=None
                 self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
                 self.diagnosticado=None; self.rpm_csv=None
@@ -282,7 +286,9 @@ class Banco:
                         if self.recibir_sensor(linea,sensor): continue
                         if not simulador and linea.startswith('#READY'):
                             # Abrir USB puede reiniciar la placa: consultar otra vez tras su arranque.
-                            with self.lock: self.ganancias_pid = {}
+                            with self.lock:
+                                self.ganancias_pid = {}
+                                self.confirmaciones_ganancias_pid = {}
                             self.enviar('ganancias')
                         if linea.startswith(('#ESTADO,','#READY','#HELP')): self.evento(linea)
                         registro.procesar(linea)

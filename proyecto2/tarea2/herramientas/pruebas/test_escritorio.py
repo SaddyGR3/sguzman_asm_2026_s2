@@ -134,6 +134,80 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.actualizar()
         self.assertFalse(ventana.boton_ganancias_pid.isEnabled())
 
+    def test_confirmaciones_sincronizan_campos_y_preservan_borradores(self):
+        banco = BancoFalso()
+        banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'},
+            ganancias_pid=dict(kp=.010, ki=.008, kd=.0005),
+            confirmaciones_ganancias_pid=dict(kp=1, ki=2, kd=3))
+        ventana = self.crear(banco)
+        for clave, valor in banco.estado['ganancias_pid'].items():
+            self.assertEqual(ventana.ganancias_pid[clave].value(), valor)
+        self.assertEqual(ventana.estado_envio_ganancias_pid.text(), 'Ganancias confirmadas.')
+        ventana.ganancias_pid['kp'].setValue(.02)
+        self.assertIn('Sin enviar', ventana.estado_envio_ganancias_pid.text())
+        self.assertIn('Kp', ventana.estado_envio_ganancias_pid.text())
+        for _ in range(3): ventana.actualizar()
+        self.assertEqual(ventana.ganancias_pid['kp'].value(), .02)
+        # Confirmar otra ganancia no borra el borrador de Kp.
+        banco.estado['ganancias_pid']['ki'] = .009
+        banco.estado['confirmaciones_ganancias_pid']['ki'] = 4
+        ventana.actualizar()
+        self.assertEqual(ventana.ganancias_pid['ki'].value(), .009)
+        self.assertEqual(ventana.ganancias_pid['kp'].value(), .02)
+        # Una nueva confirmacion de Kp actualiza incluso si el valor confirmado se repite.
+        banco.estado['confirmaciones_ganancias_pid']['kp'] = 5
+        ventana.actualizar()
+        self.assertEqual(ventana.ganancias_pid['kp'].value(), .01)
+        self.assertNotIn('Sin enviar', ventana.estado_envio_ganancias_pid.text())
+        self.assertEqual(banco.ordenes, [])
+
+    def test_confirmacion_con_foco_no_borra_edicion(self):
+        banco = BancoFalso()
+        banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'},
+            ganancias_pid=dict(kp=.01, ki=.004, kd=0),
+            confirmaciones_ganancias_pid=dict(kp=1, ki=2, kd=3))
+        ventana = self.crear(banco)
+        ventana.show()
+        ventana.activateWindow()
+        campo = ventana.ganancias_pid['kp']
+        campo.setFocus()
+        self.app.processEvents()
+        self.assertTrue(campo.hasFocus() or campo.lineEdit().hasFocus())
+        campo.setValue(.012345)
+        campo.lineEdit().setText('0.0123')
+        texto = campo.lineEdit().text()
+        banco.estado['ganancias_pid'].update(kp=.03, ki=.009)
+        banco.estado['confirmaciones_ganancias_pid'].update(kp=4, ki=5)
+        ventana.actualizar()
+        self.assertEqual(campo.lineEdit().text(), texto)
+        self.assertEqual(ventana.ganancias_pid['ki'].value(), .009)
+        self.assertIn('Kp 0.030000', ventana.estado_ganancias_pid.text())
+        self.assertIn('Sin enviar', ventana.estado_envio_ganancias_pid.text())
+        ventana.boton_estado.setFocus()
+        self.app.processEvents()
+        ventana.actualizar()
+        self.assertAlmostEqual(campo.value(), .0123)
+        self.assertIn('Sin enviar', ventana.estado_envio_ganancias_pid.text())
+        banco.estado['ganancias_pid']['kp'] = .025
+        banco.estado['confirmaciones_ganancias_pid']['kp'] = 6
+        ventana.actualizar()
+        self.assertEqual(campo.value(), .025)
+        self.assertNotIn('Sin enviar', ventana.estado_envio_ganancias_pid.text())
+
+    def test_reconexion_sincroniza_aunque_placa_conserve_ganancias(self):
+        banco = BancoFalso()
+        banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'},
+            ganancias_pid=dict(kp=.01, ki=.004, kd=0))
+        ventana = self.crear(banco)
+        ventana.ganancias_pid['kp'].setValue(.02)
+        banco.estado['ganancias_pid'] = {}
+        ventana.actualizar()
+        self.assertIn('Esperando', ventana.estado_envio_ganancias_pid.text())
+        banco.estado['ganancias_pid'] = dict(kp=.01, ki=.004, kd=0)
+        ventana.actualizar()
+        self.assertEqual(ventana.ganancias_pid['kp'].value(), .01)
+        self.assertEqual(ventana.estado_envio_ganancias_pid.text(), 'Ganancias confirmadas.')
+
     def test_conexion_consulta_ganancias_sin_enviar_campos(self):
         banco = BancoFalso()
         def abrir(opciones):
@@ -155,6 +229,11 @@ class PruebasEscritorio(unittest.TestCase):
         for clave, valor in (('KP', 6000), ('KI', 4000), ('KD', 500)):
             registro.procesar(f'#EVENT,100,PID_{clave}_X1000000,{valor}')
         self.assertEqual(banco.estado_actual()['ganancias_pid'], dict(kp=.006, ki=.004, kd=.0005))
+        anteriores = banco.estado_actual()['confirmaciones_ganancias_pid']
+        registro.procesar('#EVENT,100,PID_KP_X1000000,6000')
+        actuales = banco.estado_actual()['confirmaciones_ganancias_pid']
+        self.assertGreater(actuales['kp'], anteriores['kp'])
+        self.assertEqual(actuales['ki'], anteriores['ki'])
         registro.procesar('#EVENT,101,PID_GANANCIA_RECHAZADA,0')
         self.assertEqual(banco.estado_actual()['ganancias_pid']['kp'], .006)
         for clave in ('KP', 'KI', 'KD'):
