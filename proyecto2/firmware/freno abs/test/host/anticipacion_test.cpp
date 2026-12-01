@@ -7,10 +7,10 @@ int main() {
   assert(std::isnan(Anticipacion::calcular(NAN,100)));
   assert(std::isnan(Anticipacion::calcular(100,-1)));
   assert(Anticipacion::calcular(1300,10)==0);
-  assert(std::fabs(Anticipacion::calcular(1000,41.34f+.05481f*1000+129.0f)-11.0f/13)<.0001f);
+  assert(std::fabs(Anticipacion::calcular(1000,41.34f+.05481f*1000+206.0f)-11.0f/13)<.0001f);
   assert(std::fabs(Anticipacion::calcular(1000,2000)-1.0f)<.0001f);
   // Nodos nuevos e interpolacion a mitad de cada tramo, en la escala 45..32.
-  const float aporte[] = {13,51,129,276};
+  const float aporte[] = {12,73,206,360};
   const float angulo[] = {36,35,34,32};
   for(int i=0;i<4;++i) {
     const float libre=41.34f+.05481f*1000;
@@ -32,10 +32,10 @@ int main() {
   assert(Anticipacion::calcular(Referencia::evaluar(6100),Referencia::desaceleracion(6100))==0);
   assert(Referencia::iniciar(Referencia::Tipo::Lineal,1100,6000,100));
   const float baseActual = Anticipacion::calcular(Referencia::evaluar(100),Referencia::desaceleracion(100));
-  assert(baseActual>.79f && baseActual<.81f);
+  assert(baseActual>.77f && baseActual<.78f);
   assert(Referencia::iniciar(Referencia::Tipo::Lineal,1300,6000,100));
   const float baseAnterior = Anticipacion::calcular(Referencia::evaluar(100),Referencia::desaceleracion(100));
-  assert(baseAnterior>baseActual && baseAnterior<.85f);
+  assert(baseAnterior>baseActual && baseAnterior<.80f);
   Referencia::reiniciar();assert(std::isnan(Referencia::desaceleracion(0)));
   std::cout<<"Base anticipada decreciente, inversion, limites y fin correctos\n";
 }

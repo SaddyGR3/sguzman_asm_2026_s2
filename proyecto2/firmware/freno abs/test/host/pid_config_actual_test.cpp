@@ -42,7 +42,7 @@ int main(int argc,char **argv){
    comando("curva_lineal");
    assert(Serial.salida.find("REFERENCIA_BLOQUEADA_ENSAYO")!=std::string::npos);
  }else {
-   assert(Freno::leerAngulo()==34);
+   assert(Freno::leerAngulo()==35);
    assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
    assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
    assert(ControlPID::leer().i==0);
