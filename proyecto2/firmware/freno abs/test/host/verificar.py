@@ -89,6 +89,25 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
     ], check=True)
     for caso in ("inicio_cancelacion", "liberar", "perdida", "sin_precarga", "exponencial"):
         subprocess.run([str(prueba_actual), caso], check=True)
+    prueba_ganancias = trabajo / "pid_ganancias"
+    subprocess.run([
+        "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(proyecto / "include"),
+        *map(str, sorted((proyecto / "src").glob("*.cpp"))),
+        str(pruebas / "pid_ganancias_test.cpp"), "-o", str(prueba_ganancias),
+    ], check=True)
+    for caso in ("valores", "invalidos", "uso", "preparacion", "descenso", "fijo", "pid"):
+        subprocess.run([str(prueba_ganancias), caso], check=True)
+    prueba_ruido = trabajo / "pid_ruido"
+    subprocess.run([
+        "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(proyecto / "include"),
+        *[str(proyecto / "src" / (nombre + ".cpp")) for nombre in
+          ("ensayos", "control_pid", "pid", "referencia", "anticipacion", "freno", "motor")],
+        str(pruebas / "pid_ruido_test.cpp"), "-o", str(prueba_ruido),
+    ], check=True)
+    for caso in ("rechazo", "parada", "parada_sin_senal"):
+        subprocess.run([str(prueba_ruido), caso], check=True)
     prueba_detector = trabajo / "detector"
     subprocess.run([
         "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
@@ -171,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
         ], check=True)
         casos_pid = [variante_pid] if variante_pid != "activo" else [
             "conversion", "normal", "reloj", "debajo_referencia", "medicion",
-            "tiempo", "sin_confirmacion", "fin_baja",
+            "tiempo", "sin_confirmacion_alta", "fin_baja",
         ]
         for caso in casos_pid:
             subprocess.run([str(ejecutable_pid), caso], check=True)

@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
   if (caso == "deshabilitado") {
     comando("preparar");
     assert(Ensayos::leerEstado() == Estado::Reposo);
-    comando("fijo30");
+    comando("fijo32");
     comando("motor_on");
     esperarTexto("MOTOR_NO_HABILITADO");
     for (const auto &linea : gpio) assert(linea.find("25 ") == std::string::npos);
@@ -86,14 +86,14 @@ int main(int argc, char **argv) {
     prepararMedicion();
     verificarNivelMotor(true);
     const auto antes = Serial.salida.size();
-    comando("fijo30");
+    comando("fijo32");
     assert(Ensayos::leerEstado() == Estado::Fijo);
     assert(!Motor::estaEncendido());
-    assert(Freno::leerAngulo() == 30);
+    assert(Freno::leerAngulo() == 32);
     verificarNivelMotor(false);
     const auto inicio = Serial.salida.substr(antes);
     assert(inicio.find("MOTOR_CMD,0") < inicio.find("ENSAYO_FIJO_INICIO"));
-    assert(inicio.find("ENSAYO_FIJO_INICIO") < inicio.find("SERVO_CMD,30"));
+    assert(inicio.find("ENSAYO_FIJO_INICIO") < inicio.find("SERVO_CMD,32"));
     esperarTexto("RPM_INICIAL_X100,120000");
     comando("g90");
     comando("r");
@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
     comando("p5");
     comando("preparar");
     assert(Ensayos::leerEstado() == Estado::Fijo);
-    assert(Freno::leerAngulo() == 30);
+    assert(Freno::leerAngulo() == 32);
     assert(!Motor::estaEncendido());
     esperarTexto("COMANDO_BLOQUEADO_ENSAYO");
     comando("pid");
@@ -123,14 +123,14 @@ int main(int argc, char **argv) {
     comando("motor_off");
     verificarParada(Estado::Cancelado);
     prepararMedicion();
-    comando("fijo30");
+    comando("fijo32");
     comando("cancelar");
     verificarParada(Estado::Cancelado);
     avanzar(12000000);
     verificarParada(Estado::Cancelado);
     assert(Serial.salida.find("ENSAYO_FIN_DURACION") == std::string::npos);
   } else if (caso == "validacion") {
-    comando("fijo30");
+    comando("fijo32");
     esperarTexto("REQUIERE_PREPARAR");
     comando("tiempo0");
     comando("tiempo-1");
@@ -139,26 +139,28 @@ int main(int argc, char **argv) {
     comando("tiempoX");
     esperarTexto("COMANDO_INVALIDO");
     comando("preparar");
-    comando("fijo30");
+    comando("fijo32");
     esperarTexto("MEDICION_INICIO_INVALIDA");
     assert(Motor::estaEncendido());
     pulso(50000);
-    comando("fijo30");
+    comando("fijo32");
     assert(Ensayos::leerEstado() == Estado::Preparacion);
     pulso(50000);
+    comando("fijo30"); // La esponja no admite cerrar mas de 32 grados.
+    assert(Ensayos::leerEstado() == Estado::Preparacion);
     comando("fijo46");
     comando("fijo14");
     esperarTexto("ANGULO_ENSAYO_INVALIDO");
     avanzar(251000);
-    comando("fijo30");
+    comando("fijo32");
     assert(Ensayos::leerEstado() == Estado::Preparacion);
     comando("cancelar");
     // No se pueden reutilizar los pulsos de una preparacion anterior.
     comando("preparar");
-    comando("fijo30");
+    comando("fijo32");
     assert(Ensayos::leerEstado() == Estado::Preparacion);
     pulso(50000);
-    comando("fijo30");
+    comando("fijo32");
     assert(Ensayos::leerEstado() == Estado::Preparacion);
     pulso(50000);
     pulso(50000);
@@ -168,7 +170,7 @@ int main(int argc, char **argv) {
   } else if (caso == "timeout" || caso == "timeout_inicio") {
     prepararMedicion();
     relojUs += Configuracion::tiempoMaximoPreparacionMs * 1000ULL;
-    if (caso == "timeout_inicio") comando("fijo30");
+    if (caso == "timeout_inicio") comando("fijo32");
     else loop();
     verificarParada(Estado::Fallo);
     esperarTexto("FALLO_TIEMPO_PREPARACION");

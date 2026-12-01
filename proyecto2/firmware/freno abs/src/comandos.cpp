@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <math.h>
 #include <string.h>
 #include "comandos.h"
 #include "ensayos.h"
@@ -39,6 +41,23 @@ void procesarComando(const char *comando) {
   }
   if (strcmp(comando, "estado") == 0) {
     Ensayos::informarEstado();
+    return;
+  }
+  if (strcmp(comando, "ganancias") == 0) {
+    ControlPID::informarGanancias();
+    return;
+  }
+  if (strncmp(comando, "kp", 2) == 0 || strncmp(comando, "ki", 2) == 0 ||
+      strncmp(comando, "kd", 2) == 0) {
+    const ControlPID::Ganancia tipo = comando[1] == 'p' ? ControlPID::Ganancia::Kp :
+        comando[1] == 'i' ? ControlPID::Ganancia::Ki : ControlPID::Ganancia::Kd;
+    const char *texto = comando + 2;
+    char *final = nullptr;
+    errno = 0;
+    const float valor = strtof(texto, &final);
+    // NAN hace que la misma validacion reporte tambien los errores de sintaxis.
+    const bool valido = final != texto && *final == '\0' && errno != ERANGE;
+    ControlPID::configurarGanancia(tipo, valido ? valor : NAN);
     return;
   }
   if (strncmp(comando, "curva_", 6) == 0) {

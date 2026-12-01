@@ -16,7 +16,7 @@ void comando(const std::string &s){Serial.entrada=s+"\n";loop();}
 void pulso(){relojUs+=50000;emitirMarcaPrueba();loop();}
 int main(){
  setup();comando("tiempo6000");comando("preparar");pulso();pulso();
- comando("fijo30");
+ comando("fijo32");
  const auto movimientos=posiciones.size();
  bool pidPideFrenar=false;
  for(int i=0;i<40;i++){
@@ -24,7 +24,7 @@ int main(){
    const auto &r=ControlPID::leer();
    assert(r.disponible && r.limitada>=0 && r.limitada<=1);
    pidPideFrenar=pidPideFrenar || r.limitada>0;
-   assert(!Motor::estaEncendido() && Freno::leerAngulo()==30);
+   assert(!Motor::estaEncendido() && Freno::leerAngulo()==32);
    assert(posiciones.size()==movimientos);
  }
  assert(pidPideFrenar);

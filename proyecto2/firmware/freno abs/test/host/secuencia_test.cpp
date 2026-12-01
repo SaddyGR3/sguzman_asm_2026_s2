@@ -18,7 +18,7 @@ void comando(const std::string &s){Serial.entrada=s+"\n";loop();}
 void pulso(uint64_t t){relojUs+=t;emitirMarcaPrueba();loop();}
 void avanzar(uint64_t t){relojUs+=t;loop();}
 using E=Ensayos::Estado;
-void cortar(const std::string &orden="auto_fijo30"){
+void cortar(const std::string &orden="auto_fijo32"){
  comando(orden);
  assert(Ensayos::leerEstado()==E::Preparacion && Motor::estaEncendido());
  assert(Freno::leerAngulo()==45 && !Referencia::disponible());
@@ -34,7 +34,7 @@ int main(int argc,char **argv){
  setup();loop();
  if(caso=="normal" || caso=="libre" || caso=="reloj" || caso=="pid"){
    comando("tiempo2000");
-   cortar(caso=="libre"?"auto_fijo45":caso=="pid"?"auto_pid":"auto_fijo30");
+   cortar(caso=="libre"?"auto_fijo45":caso=="pid"?"auto_pid":"auto_fijo32");
    pulso(44000);assert(Ensayos::leerEstado()==E::DescensoLibre);
    assert(Ensayos::leerTiempoEnsayoMs()==0 && !Referencia::disponible());
    pulso(47000); // 1277 RPM: inicia el ensayo al bajar de 1300.
@@ -42,7 +42,7 @@ int main(int argc,char **argv){
    assert(!Motor::estaEncendido() && Referencia::disponible());
    assert(std::fabs(Referencia::evaluar(millis())-60000000.0f/47000)<0.1f);
    assert(Ensayos::leerTiempoEnsayoMs()==0);
-   if(caso!="pid") assert(Freno::leerAngulo()==(caso=="libre"?45:30));
+   if(caso!="pid") assert(Freno::leerAngulo()==(caso=="libre"?45:32));
    const std::string salida=Serial.salida;
    assert(salida.find("AUTO_MOTOR_OFF_RPM_X100")<salida.find("AUTO_INICIO_RPM_X100"));
    assert(salida.find("AUTO_INICIO_RPM_X100")<salida.find("RPM_INICIAL_X100"));
@@ -53,7 +53,7 @@ int main(int argc,char **argv){
      assert(Ensayos::leerEstado()==E::Finalizado && Freno::leerAngulo()==45);
    }
  } else if(caso=="cancelar_preparacion" || caso=="cancelar_descenso"){
-   if(caso=="cancelar_descenso")cortar();else comando("auto_fijo30");
+   if(caso=="cancelar_descenso")cortar();else comando("auto_fijo32");
    comando("cancelar");
    assert(Ensayos::leerEstado()==E::Cancelado && !Motor::estaEncendido());
    for(int i=0;i<4;i++)pulso(50000);
@@ -76,18 +76,18 @@ int main(int argc,char **argv){
    assert(Ensayos::leerEstado()==E::Fallo && Freno::leerAngulo()==45);
    assert(Serial.salida.find("FALLO_TIEMPO_DESCENSO")!=std::string::npos);
  } else if(caso=="pico"){
-   comando("auto_fijo30");pulso(60000);pulso(60000);pulso(25000);
+   comando("auto_fijo32");pulso(60000);pulso(60000);pulso(25000);
    assert(!Medicion::leerLectura().valida);
    assert(Ensayos::leerEstado()==E::Preparacion && Motor::estaEncendido());
    pulso(60000);pulso(42000);
    assert(Ensayos::leerEstado()==E::DescensoLibre && !Motor::estaEncendido());
  } else if(caso=="bloqueos"){
    comando("auto_pid");assert(!Motor::estaEncendido());
-   comando("sensor_on");comando("auto_fijo30");assert(!Motor::estaEncendido());
+   comando("sensor_on");comando("auto_fijo32");assert(!Motor::estaEncendido());
    comando("sensor_off");comando("auto_fijo14");assert(!Motor::estaEncendido());
    comando("auto_fijo46");assert(!Motor::estaEncendido());
    cortar();comando("auto_fijo15");pulso(47000);
-   assert(Freno::leerAngulo()==30); // La segunda orden no reemplaza lo armado.
+   assert(Freno::leerAngulo()==32); // La segunda orden no reemplaza lo armado.
  } else assert(false);
  std::cout<<"Secuencia automatica "<<caso<<" correcta\n";
 }

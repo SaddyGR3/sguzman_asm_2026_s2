@@ -12,6 +12,11 @@ void Controlador::invalidar(Estado estado) {
   temporizado_ = hayMuestra_ = false;
   resultado_ = {NAN,NAN,NAN,NAN,NAN,NAN,0,omitidos_,false,false,estado};
 }
+void Controlador::suspenderMedicion() {
+  temporizado_ = hayMuestra_ = false;
+  derivadaFiltrada_ = 0;
+  resultado_ = {NAN,NAN,NAN,NAN,NAN,NAN,0,omitidos_,false,false,Estado::MedicionInvalida};
+}
 void Controlador::reiniciar() {
   omitidos_ = 0;
   invalidar(configurado_ ? Estado::Inactivo : Estado::SinConfigurar);

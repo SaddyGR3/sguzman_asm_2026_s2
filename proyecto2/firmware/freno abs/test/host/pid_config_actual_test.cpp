@@ -21,7 +21,7 @@ int main(int argc,char **argv){
  assert(Configuracion::marcasPorVuelta==6);
  assert(Configuracion::rpmCorteRapidoAnterior==1400 && Configuracion::rpmInicioRapidoAnterior==1300);
  assert(Configuracion::rpmApagadoAutomatico==1400 && Configuracion::rpmInicioAutomatico==1300);
- assert(Configuracion::anguloMinimoEnsayo==25);
+ assert(Configuracion::anguloMinimoEnsayo==32);
  assert(Configuracion::actuacionPIDHabilitada && Configuracion::pidKp==0.005f);
  assert(Configuracion::pidKi==0.004f && Configuracion::pidKd==0);
  setup();comando(caso=="sin_precarga" ? "tiempo20000" : "tiempo6000");if(caso=="exponencial") comando("curva_exponencial");
@@ -32,7 +32,7 @@ int main(int argc,char **argv){
    assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
    assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
  }else if(caso=="exponencial") {
-   assert(Freno::leerAngulo()==31);
+   assert(Freno::leerAngulo()==32);
    assert(Serial.salida.find("PID_PRECARGA_X1000000,0")!=std::string::npos);
    assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
    assert(ControlPID::leer().i==0);
@@ -47,7 +47,7 @@ int main(int argc,char **argv){
    assert(Serial.salida.find("PID_ANTICIPACION,1")!=std::string::npos);
    assert(ControlPID::leer().i==0);
  }
- for(int i=0;i<35;++i){marca();assert(Freno::leerAngulo()>=25 && Freno::leerAngulo()<=45);}
+ for(int i=0;i<35;++i){marca();assert(Freno::leerAngulo()>=32 && Freno::leerAngulo()<=45);}
  assert(Freno::leerAngulo()<45 && ControlPID::leer().disponible);
  assert(Serial.salida.find("PID_KP_X1000000,5000")!=std::string::npos);
  assert(Serial.salida.find("PID_KI_X1000000,4000")!=std::string::npos);

@@ -13,21 +13,57 @@ namespace ControlPID {
 namespace {
 PID::Controlador controlador;
 uint32_t tiempoCalculoUs = 0;
+Ganancias activas{Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
+bool configurarControlador(const Ganancias &g) {
+  return controlador.configurar({g.kp, g.ki, g.kd, Configuracion::pidTauDerivadaS,
+      Configuracion::periodoPidUs, Configuracion::intervaloMaximoPidUs});
+}
+void informarGanancia(Ganancia tipo) {
+  const char *evento = tipo == Ganancia::Kp ? "PID_KP_X1000000" :
+      tipo == Ganancia::Ki ? "PID_KI_X1000000" : "PID_KD_X1000000";
+  const float valor = tipo == Ganancia::Kp ? activas.kp :
+      tipo == Ganancia::Ki ? activas.ki : activas.kd;
+  Registro::emitirEvento(evento, static_cast<int>(valor * 1000000.0f + 0.5f), micros());
+}
 }
 void iniciar() {
-  controlador.configurar({Configuracion::pidKp, Configuracion::pidKi,
-      Configuracion::pidKd, Configuracion::pidTauDerivadaS,
-      Configuracion::periodoPidUs, Configuracion::intervaloMaximoPidUs});
+  activas = {Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
+  configurarControlador(activas);
   tiempoCalculoUs = 0;
+}
+Ganancias leerGanancias() { return activas; }
+void informarGanancias() {
+  informarGanancia(Ganancia::Kp);
+  informarGanancia(Ganancia::Ki);
+  informarGanancia(Ganancia::Kd);
+}
+bool configurarGanancia(Ganancia tipo, float valor) {
+  const float maximo = tipo == Ganancia::Kp ? kpMaximo : tipo == Ganancia::Ki ? kiMaximo : kdMaximo;
+  if (Ensayos::estaActivo() || !isfinite(valor) || valor < 0 || valor > maximo) {
+    Registro::emitirEvento("PID_GANANCIA_RECHAZADA", static_cast<int>(tipo), micros());
+    return false;
+  }
+  Ganancias nuevas = activas;
+  if (tipo == Ganancia::Kp) nuevas.kp = valor;
+  else if (tipo == Ganancia::Ki) nuevas.ki = valor;
+  else nuevas.kd = valor;
+  if (!configurarControlador(nuevas)) {
+    Registro::emitirEvento("PID_GANANCIA_RECHAZADA", static_cast<int>(tipo), micros());
+    return false;
+  }
+  activas = nuevas;
+  tiempoCalculoUs = 0;
+  informarGanancia(tipo);
+  return true;
 }
 bool listoParaActuar() {
   return Configuracion::actuacionPIDHabilitada &&
       controlador.leer().estado != PID::Estado::SinConfigurar &&
-      (Configuracion::pidKp > 0 || Configuracion::pidKi > 0 || Configuracion::pidKd > 0);
+      (activas.kp > 0 || activas.ki > 0 || activas.kd > 0);
 }
 void reiniciar() { controlador.reiniciar(); tiempoCalculoUs = 0; }
 bool precargarArranque(float accion) {
-  return listoParaActuar() && Configuracion::pidKi > 0 && controlador.precargarIntegral(accion);
+  return listoParaActuar() && activas.ki > 0 && controlador.precargarIntegral(accion);
 }
 bool anticipacionActiva() {
   if (!listoParaActuar() || !Referencia::disponible()) return false;
@@ -51,7 +87,12 @@ void actualizar() {
   const float referencia = Referencia::evaluar(instanteReferenciaMs);
   const bool anticipado = actuando && anticipacionActiva();
   const float base = anticipado ? calcularAccionBase(instanteReferenciaMs) : 0;
-  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, l.valida}, ahora, base, anticipado);
+  const bool valida = actuando ? Ensayos::lecturaPidConfiable() : l.valida;
+  if (actuando && !valida) {
+    controlador.suspenderMedicion();
+    return; // Conservar accion e integral; Ensayos resuelve la perdida persistente.
+  }
+  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, valida}, ahora, base, anticipado);
   if (calculado) tiempoCalculoUs = micros() - inicioCalculo;
   if (!actuando) return; // El ensayo fijo conserva su angulo.
   const PID::Resultado &r = controlador.leer();
@@ -61,8 +102,8 @@ void actualizar() {
     return;
   }
   if (r.estado == PID::Estado::MedicionInvalida) {
-    // Liberar durante la espera. El fallo persistente lo gestiona el ensayo.
-    Freno::aplicarAccion(0);
+    // Mantener la ultima accion: una lectura falsa no debe soltar la zapata.
+    // El ensayo decide recuperacion, parada o fallo persistente.
   } else if (r.estado == PID::Estado::TiempoExcedido) {
     Registro::emitirEvento("PID_RETRASO_US", static_cast<int>(r.dtUs), micros());
     Ensayos::fallarControl("PID_FALLO_TIEMPO");
@@ -77,7 +118,7 @@ const char *nombreEstado() {
     case PID::Estado::Inactivo: return "INACTIVO";
     case PID::Estado::SinConfigurar: return "SIN_CONFIGURAR";
     case PID::Estado::Valido:
-      return Configuracion::pidKp == 0 && Configuracion::pidKi == 0 && Configuracion::pidKd == 0
+      return activas.kp == 0 && activas.ki == 0 && activas.kd == 0
           ? "GANANCIAS_CERO" : (Ensayos::leerEstado() == Ensayos::Estado::Pid ? "CONTROLANDO" : "OBSERVACION");
     case PID::Estado::MedicionInvalida: return "MEDICION_INVALIDA";
     case PID::Estado::EntradaInvalida: return "ENTRADA_INVALIDA";

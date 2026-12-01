@@ -93,7 +93,7 @@ int main(int argc, char **argv) {
     l=Medicion::leerLectura();
     assert(l.valida && l.rpm==300 && l.rpmCruda==300);
   } else if(caso=="parada_fijo" || caso=="perdida_baja_sin_descenso" || caso=="recupera_fijo" || caso=="pico_antes_parada") {
-    comando("tiempo6000");comando("preparar");normal();comando("fijo30");
+    comando("tiempo6000");comando("preparar");normal();comando("fijo32");
     if(caso=="perdida_baja_sin_descenso") {
       // Una sola lectura baja no basta para inferir desaceleracion observada.
       pulso(200000);
@@ -170,7 +170,7 @@ int main(int argc, char **argv) {
     pulso(50000);assert(!Medicion::leerLectura().valida);
     pulso(50000);assert(Medicion::leerLectura().valida);
   } else if(caso=="fallo") {
-    comando("preparar");normal();comando("fijo30");
+    comando("preparar");normal();comando("fijo32");
     assert(Ensayos::leerEstado()==Ensayos::Estado::Fijo);
     avanzar(251000);avanzar(1500000);
     assert(Ensayos::leerEstado()==Ensayos::Estado::Fallo);
@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
   } else if(caso=="referencia_registro") {
     comando("tiempo6000");comando("preparar");normal();
     assert(!Referencia::disponible());
-    comando("fijo30");
+    comando("fijo32");
     assert(Referencia::evaluar(millis())==1200);
     comando("tiempo3000");  // No puede alterar la curva activa.
     for(int i=0;i<40;i++) pulso(50000);
@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
     std::cout<<Serial.salida;
     return 0;
   } else if(caso=="referencia_dato_invalido") {
-    comando("tiempo6000");comando("preparar");normal();comando("fijo30");
+    comando("tiempo6000");comando("preparar");normal();comando("fijo32");
     pulso(25000);avanzar(100000);
     assert(!Medicion::leerLectura().valida && Referencia::disponible());
     std::cout<<Serial.salida;
@@ -207,12 +207,12 @@ int main(int argc, char **argv) {
     assert(!Referencia::disponible());
     return 0;
   } else if(caso=="referencia_cancelacion") {
-    comando("tiempo6000");comando("preparar");normal();comando("fijo30");
+    comando("tiempo6000");comando("preparar");normal();comando("fijo32");
     assert(Referencia::disponible());
     comando("r");assert(Referencia::disponible()); // Bloqueado durante ensayo.
     comando("cancelar");assert(!Referencia::disponible());
     comando("preparar");assert(!Referencia::disponible());
-    pulso(100000);pulso(100000);comando("fijo30");
+    pulso(100000);pulso(100000);comando("fijo32");
     assert(Referencia::evaluar(millis())==600);
     avanzar(301000);avanzar(1500000);
     assert(Ensayos::leerEstado()==Ensayos::Estado::Fallo);
