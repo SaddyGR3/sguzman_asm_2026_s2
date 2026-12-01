@@ -100,6 +100,58 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.close()
         self.app.processEvents()
 
+    def test_perfil_confirmacion_borrador_y_bloqueo(self):
+        banco = BancoFalso()
+        banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'})
+        ventana = self.crear(banco)
+        self.assertIn('sin confirmar', ventana.estado_perfil.text())
+        ventana.perfil.setCurrentIndex(1)
+        self.assertIn('Sin enviar', ventana.estado_envio_perfil.text())
+        banco.estado.update(perfil_inicio_rpm=1100, confirmacion_perfil=1)
+        ventana.actualizar()
+        self.assertEqual(ventana.perfil.currentData(), 1100)
+        self.assertIn('1200 RPM', ventana.ayuda_perfil.text())
+        self.assertIn('1100 RPM', ventana.estado_perfil.text())
+        ventana.perfil.setCurrentIndex(0)
+        ventana.actualizar()
+        self.assertIn('Sin enviar', ventana.estado_envio_perfil.text())
+        ventana.boton_perfil.click()
+        self.assertEqual(banco.ordenes, ['perfil_1300'])
+        self.assertIn('1100 RPM', ventana.estado_perfil.text())
+        banco.estado.update(perfil_inicio_rpm=1300, confirmacion_perfil=2)
+        ventana.actualizar()
+        self.assertEqual(ventana.estado_envio_perfil.text(), 'Perfil confirmado.')
+        self.assertIn('1400 RPM', ventana.ayuda_perfil.text())
+        for modo in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'):
+            banco.estado['ultimo']['modo'] = modo
+            ventana.actualizar()
+            self.assertFalse(ventana.boton_perfil.isEnabled())
+            self.assertFalse(ventana.perfil.isEnabled())
+            ventana.enviar_perfil()
+        self.assertEqual(banco.ordenes, ['perfil_1300'])
+        banco.estado.update(perfil_inicio_rpm=None, confirmacion_perfil=None)
+        ventana.actualizar()
+        banco.estado.update(perfil_inicio_rpm=1100, confirmacion_perfil=1)
+        ventana.actualizar()
+        self.assertEqual(ventana.perfil.currentData(), 1100)
+
+    def test_perfil_parser_y_validacion(self):
+        banco = Banco('.')
+        self.assertIsNone(banco.estado_actual()['perfil_inicio_rpm'])
+        for comando in ('perfil', 'perfil_1300', 'perfil_1100'):
+            self.assertEqual(validar_comando(comando), comando)
+        for comando in ('perfil_1200', 'perfil_1100x'):
+            with self.assertRaises(ValueError):
+                validar_comando(comando)
+        for valor in ('1100', '1300'):
+            banco.fila('eventos', ['0', 'PERFIL_INICIO_RPM', valor])
+            self.assertEqual(banco.estado_actual()['perfil_inicio_rpm'], int(valor))
+        for valor in ('1200', 'nan'):
+            banco.fila('eventos', ['0', 'PERFIL_INICIO_RPM', valor])
+            self.assertEqual(banco.estado_actual()['perfil_inicio_rpm'], 1300)
+        banco.fila('eventos', ['0', 'PERFIL_CAMBIO_RECHAZADO', '1100'])
+        self.assertEqual(banco.estado_actual()['perfil_inicio_rpm'], 1300)
+
     def test_ganancias_pid_envio_confirmacion_y_bloqueo(self):
         banco = BancoFalso()
         banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'})
@@ -218,7 +270,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.ganancias_pid['kp'].setValue(.02)
         ventana.conectar()
         self.esperar(lambda: not ventana._trabajos)
-        self.assertEqual(banco.ordenes, ['ganancias'])
+        self.assertEqual(banco.ordenes, ['ganancias', 'perfil'])
         self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
 
     def test_ganancias_parser_estado_y_csv(self):
@@ -251,6 +303,8 @@ class PruebasEscritorio(unittest.TestCase):
                 self.partes = [b'#READY: firmware de prueba\n']
             def write(self, datos):
                 self.ordenes.append(datos)
+                if datos == b'perfil\n':
+                    self.partes.append(b'#EVENT,-1,PERFIL_INICIO_RPM,1100\n')
                 if datos == b'ganancias\n':
                     self.partes.append(b'#EVENT,-1,PID_KP_X1000000,5000\n'
                         b'#EVENT,-1,PID_KI_X1000000,4000\n#EVENT,-1,PID_KD_X1000000,500\n')
@@ -268,7 +322,8 @@ class PruebasEscritorio(unittest.TestCase):
                 with patch.dict(sys.modules, {'serial': falso}):
                     banco.iniciar(dict(fuente='ESP32', puerto='ficticio'))
                 self.esperar(lambda: banco.estado_actual()['ganancias_pid'].get('kd') == .0005)
-                self.assertEqual(puerto.ordenes, [b'ganancias\n'])
+                self.esperar(lambda: banco.estado_actual()['perfil_inicio_rpm'] == 1100)
+                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n'])
                 # Los valores provienen de los eventos de la placa y se guardan en la captura.
                 banco.desconectar()
                 archivo = Path(banco.carpeta) / 'eventos_1.csv'
@@ -278,6 +333,7 @@ class PruebasEscritorio(unittest.TestCase):
                 with patch.dict(sys.modules, {'serial': falso}):
                     banco.iniciar(dict(fuente='ESP32', puerto='ficticio'))
                 self.assertEqual(banco.estado_actual()['ganancias_pid'], {})
+                self.assertIsNone(banco.estado_actual()['perfil_inicio_rpm'])
             finally:
                 banco.desconectar()
 

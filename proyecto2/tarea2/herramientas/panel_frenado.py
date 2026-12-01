@@ -46,7 +46,7 @@ def limpiar(objeto):
 def validar_comando(comando):
     if not isinstance(comando,str): raise ValueError('Comando invalido')
     if comando in {'preparar','pid','cancelar','estado','v','?','motor_off','motor_on',
-                   '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias'}: return comando
+                   '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias','perfil','perfil_1300','perfil_1100'}: return comando
     if comando in {'curva_'+c for c in CURVAS}: return comando
     ganancia = re.fullmatch(r'(kp|ki|kd)([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)', comando)
     if ganancia:
@@ -86,6 +86,8 @@ class Banco:
         self.intervalos_medicion=None
         self.ganancias_pid={}
         self.confirmaciones_ganancias_pid={}
+        self.perfil_inicio_rpm=None
+        self.confirmacion_perfil=None
         self.estado='DESCONECTADO'
         self.error=''
         self.carpeta=''
@@ -126,6 +128,14 @@ class Banco:
                             self.ganancias_pid[clave] = valor
                             # Identifica cada confirmacion, aunque repita el mismo valor.
                             self.confirmaciones_ganancias_pid[clave] = self.secuencia + 1
+                    except ValueError:
+                        pass
+                if len(fila) >= 3 and fila[1] == 'PERFIL_INICIO_RPM':
+                    try:
+                        valor = int(fila[2])
+                        if valor in (1100, 1300):
+                            self.perfil_inicio_rpm = valor
+                            self.confirmacion_perfil = self.secuencia + 1
                     except ValueError:
                         pass
                 if fila[1]=='REFERENCIA_TIPO':
@@ -197,6 +207,7 @@ class Banco:
             return limpiar(dict(fuente=self.fuente,curva=self.curva,conexion=self.estado,error=self.error,
                 marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
                 ganancias_pid=self.ganancias_pid,confirmaciones_ganancias_pid=self.confirmaciones_ganancias_pid,
+                perfil_inicio_rpm=self.perfil_inicio_rpm,confirmacion_perfil=self.confirmacion_perfil,
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -237,6 +248,8 @@ class Banco:
                 self.marcas_por_vuelta=None; self.intervalos_medicion=None
                 self.ganancias_pid={}
                 self.confirmaciones_ganancias_pid={}
+                self.perfil_inicio_rpm=None
+                self.confirmacion_perfil=None
                 self.historia.clear(); self.ultimo={}; self.angulo=None; self.recibido=None
                 self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
                 self.diagnosticado=None; self.rpm_csv=None
@@ -289,7 +302,10 @@ class Banco:
                             with self.lock:
                                 self.ganancias_pid = {}
                                 self.confirmaciones_ganancias_pid = {}
+                                self.perfil_inicio_rpm = None
+                                self.confirmacion_perfil = None
                             self.enviar('ganancias')
+                            self.enviar('perfil')
                         if linea.startswith(('#ESTADO,','#READY','#HELP')): self.evento(linea)
                         registro.procesar(linea)
         except Exception as exc:
@@ -310,6 +326,8 @@ class Banco:
                     raise ValueError('El coseno sigue disponible solo en simulacion')
             if isinstance(comando, str) and (comando == 'ganancias' or comando.startswith(('kp','ki','kd'))) and self.fuente != 'ESP32':
                 raise ValueError('Las ganancias en tiempo de ejecución requieren la ESP32; configura la simulación antes de iniciarla')
+            if comando in ('perfil', 'perfil_1300', 'perfil_1100') and self.fuente != 'ESP32':
+                raise ValueError('El perfil de velocidad requiere la ESP32')
             if comando in ('sensor_on','sensor_off') and self.fuente!='ESP32':
                 raise ValueError('El diagnóstico GPIO34 requiere la ESP32 física')
             if comando=='pico_simulado':

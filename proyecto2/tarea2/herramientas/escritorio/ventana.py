@@ -84,6 +84,8 @@ class VentanaBanco(QMainWindow):
         self.pausado = False
         self.ultimo_evento = 0
         self._confirmaciones_pid_vistas = {}
+        self._confirmacion_perfil_vista = None
+        self._perfil_editado = False
         self._puertos = None
         self._cierre_al_terminar = False
         self._espera_cancelacion = None
@@ -220,6 +222,18 @@ class VentanaBanco(QMainWindow):
         caja.addWidget(self.aviso)
 
         _, caja = self._grupo('Ensayo automático', controles)
+        caja.addWidget(QLabel('Velocidad inicial'))
+        self.perfil = QComboBox()
+        self.perfil.addItem('1300 RPM', 1300)
+        self.perfil.addItem('1100 RPM', 1100)
+        caja.addWidget(self.perfil)
+        self.boton_perfil = self._boton('Enviar velocidad', self.enviar_perfil)
+        caja.addWidget(self.boton_perfil)
+        self.estado_perfil = self._ayuda('Confirmado ESP32 · sin confirmar')
+        caja.addWidget(self.estado_perfil)
+        self.estado_envio_perfil = self._ayuda('Esperando confirmación de la ESP32.')
+        caja.addWidget(self.estado_envio_perfil)
+        self.perfil.currentIndexChanged.connect(self._editar_perfil)
         caja.addWidget(QLabel('Figura de referencia'))
         self.curva = QComboBox()
         for codigo, nombre in NOMBRES_CURVA.items():
@@ -256,7 +270,8 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.angulo_fijo)
         fila.addWidget(self.boton_fijo)
         caja.addLayout(fila)
-        caja.addWidget(self._ayuda('Apaga a 1400 RPM, espera con freno liberado y comienza el ensayo al bajar a 1300 RPM. La referencia parte de las RPM medidas al iniciar. La duración se envía al iniciar desde reposo.'))
+        self.ayuda_perfil = self._ayuda('Velocidad inicial pendiente de confirmación de la ESP32.')
+        caja.addWidget(self.ayuda_perfil)
         self.boton_cancelar = self._boton('Cancelar y liberar freno', lambda: self.enviar('cancelar'), 'cancelar')
         caja.addWidget(self.boton_cancelar)
         fila = QHBoxLayout()
@@ -541,6 +556,7 @@ class VentanaBanco(QMainWindow):
                 self.puerto.setCurrentText(datos['puerto'])
             if datos['fuente'] == 'ESP32':
                 self.enviar('ganancias')
+                self.enviar('perfil')
             self.mensaje('Fuente conectada. Captura automática activa.')
             self.actualizar()
 
@@ -596,6 +612,39 @@ class VentanaBanco(QMainWindow):
             if not self.enviar(nombre + format(campo.value(), '.6f')):
                 return
 
+    def _actualizar_perfil(self, estado):
+        rpm = estado.get('perfil_inicio_rpm')
+        confirmacion = (estado.get('confirmacion_perfil'), rpm) if rpm is not None else None
+        if confirmacion != self._confirmacion_perfil_vista:
+            self._confirmacion_perfil_vista = confirmacion
+            if rpm in (1100, 1300):
+                self.perfil.blockSignals(True)
+                self.perfil.setCurrentIndex(self.perfil.findData(rpm))
+                self.perfil.blockSignals(False)
+                self._perfil_editado = False
+        self.estado_perfil.setText('Confirmado ESP32 · ' + (f'{rpm} RPM' if rpm else 'sin confirmar'))
+        self.ayuda_perfil.setText(
+            f'Apaga a {rpm + 100} RPM, espera con freno liberado y comienza el ensayo al bajar a {rpm} RPM. '
+            'La referencia parte de las RPM medidas al iniciar. La duración se envía al iniciar desde reposo.'
+            if rpm else 'Velocidad inicial pendiente de confirmación de la ESP32.')
+        self._marcar_perfil()
+
+    def _editar_perfil(self):
+        self._perfil_editado = True
+        self._marcar_perfil()
+
+    def _marcar_perfil(self):
+        rpm = (self.actual or {}).get('perfil_inicio_rpm')
+        self.estado_envio_perfil.setText('Perfil confirmado.' if rpm == self.perfil.currentData()
+            else 'Sin enviar' if rpm is not None or self._perfil_editado else 'Esperando confirmación de la ESP32.')
+
+    def enviar_perfil(self):
+        estado = self.banco.estado_actual()
+        if not estado.get('activo') or estado.get('fuente') != 'ESP32' or estado.get('ultimo', {}).get('modo') in ACTIVOS:
+            self.mensaje('La velocidad inicial se envía a la ESP32 entre ensayos.', error=True)
+            return
+        self.enviar('perfil_' + str(self.perfil.currentData()))
+
     def enviar_texto(self):
         texto = self.comando.text().strip()
         if texto and self.enviar(texto):
@@ -645,6 +694,8 @@ class VentanaBanco(QMainWindow):
         for campo in self.ganancias_pid.values():
             campo.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_ganancias_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
+        self.perfil.setEnabled(real and not en_ensayo and not ocupado)
+        self.boton_perfil.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.boton_pico.setEnabled(conectado and not real and not ocupado)
         self.boton_sensor_on.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.boton_sensor_off.setEnabled(conectado and real and not en_ensayo and not ocupado)
@@ -666,6 +717,7 @@ class VentanaBanco(QMainWindow):
         self.actual = estado
         d = estado.get('ultimo', {})
         self._actualizar_ganancias_pid(estado)
+        self._actualizar_perfil(estado)
         edad = estado.get('edad_diag_s')
         calidad = 'esperando diagnóstico' if edad is None else 'diagnóstico hace ' + numero(edad, 1) + ' s'
         if estado.get('activo') and (edad is None or edad > 1):

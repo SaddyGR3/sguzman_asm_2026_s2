@@ -31,8 +31,10 @@ Salida calcular(float referencia, float rpm, uint32_t ahora, bool valida) {
  const auto &r = controlador.leer();
  return {r.error,r.p,r.i,r.d,r.solicitada,r.limitada,r.dtUs,r.omitidos,r.disponible};
 }
-float corteAutomatico() { return Configuracion::rpmApagadoAutomatico; }
-float inicioAutomatico() { return Configuracion::rpmInicioAutomatico; }
+float corteAutomatico() { return (Configuracion::perfilVelocidadInicial == Configuracion::PerfilVelocidad::DiscoActual
+    ? Configuracion::rpmCorteDiscoActual : Configuracion::rpmCorteRapidoAnterior); }
+float inicioAutomatico() { return (Configuracion::perfilVelocidadInicial == Configuracion::PerfilVelocidad::DiscoActual
+    ? Configuracion::rpmInicioDiscoActual : Configuracion::rpmInicioRapidoAnterior); }
 uint32_t limitePreparacion() { return Configuracion::tiempoMaximoPreparacionMs; }
 uint32_t limiteDescenso() { return Configuracion::tiempoMaximoDescensoMs; }
 int convertir(float accion) { return Freno::anguloParaAccion(accion); }

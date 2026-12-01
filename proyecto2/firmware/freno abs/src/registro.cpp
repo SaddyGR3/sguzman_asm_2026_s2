@@ -22,13 +22,14 @@ uint32_t tiempoRelativoMs(uint32_t ahoraUs, uint32_t inicioUs) {
 
 void imprimirAyuda() {
   Serial.print("#HELP,auto_fijoN/auto_pid: armar ciclo desde reposo; auto_preparar: acelerar; corte ");
-  Serial.print(static_cast<int>(Configuracion::rpmApagadoAutomatico));
+  Serial.print(static_cast<int>(Ensayos::leerRpmCorte()));
   Serial.print(" RPM y ensayo al bajar a ");
-  Serial.print(static_cast<int>(Configuracion::rpmInicioAutomatico));
+  Serial.print(static_cast<int>(Ensayos::leerRpmInicio()));
   Serial.println(" RPM");
   Serial.println("#HELP,Sensor CHANGE con marcas completas; un conteo por ciclo; minimos 100 us provisionales");
   Serial.println("#HELP,sensor_on/sensor_off: observar cambios GPIO34 y conteos de marcas completas");
   Serial.println("#HELP,+/-: paso; pN: paso 1..10; gN: angulo directo 0..90; c/f: contacto; m: marca manual de fuente apagada; v: pulsos y rechazados; r: reiniciar reloj; 0: rampa; s: detener; 90: volver; motor_on/motor_off: motor si esta habilitado");
+  Serial.println("#HELP,perfil_1300/perfil_1100: velocidad entre ensayos; perfil: consultar activa");
   Serial.println("#HELP,kpVAL/kiVAL/kdVAL: ganancias entre ensayos (max 0.1/0.1/0.01); ganancias: consultar activas");
   Serial.println("#HELP,curva_lineal/curva_exponencial: seleccionar referencia entre ensayos");
   Serial.println("#HELP,preparar: liberar y encender; fijoN: apagar motor y frenar a N grados; tiempoN: duracion en ms; estado: consultar; cancelar: apagar y liberar; pid: iniciar ensayo con controlador");

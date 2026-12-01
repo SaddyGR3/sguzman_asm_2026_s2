@@ -13,6 +13,7 @@ namespace Ensayos {
 using namespace Configuracion;
 namespace {
 Estado estado = Estado::Reposo;
+PerfilVelocidad perfilVelocidad = perfilVelocidadInicial;
 Referencia::Tipo tipoReferencia = Referencia::Tipo::Lineal;
 uint32_t inicioPreparacionMs = 0;
 uint32_t inicioEnsayoMs = 0;
@@ -90,12 +91,32 @@ void informarEstado() {
 
 void iniciar() {
   estado = Estado::Reposo;
+  perfilVelocidad = perfilVelocidadInicial;
   tipoReferencia = Referencia::Tipo::Lineal;
   duracionMs = duracionEnsayoFijoMs;
   numeroEnsayo = 0;
   preparacionAutomatica = ensayoArmado = false;
   Referencia::reiniciar();
   informarEstado();
+}
+
+float leerRpmInicio() {
+  return perfilVelocidad == PerfilVelocidad::DiscoActual ? rpmInicioDiscoActual : rpmInicioRapidoAnterior;
+}
+float leerRpmCorte() {
+  return perfilVelocidad == PerfilVelocidad::DiscoActual ? rpmCorteDiscoActual : rpmCorteRapidoAnterior;
+}
+void informarPerfil() {
+  Registro::emitirEvento("PERFIL_INICIO_RPM", static_cast<int>(leerRpmInicio()), micros());
+}
+void configurarPerfil(PerfilVelocidad perfil) {
+  if (estaActivo()) {
+    Registro::emitirEvento("PERFIL_CAMBIO_RECHAZADO",
+        perfil == PerfilVelocidad::DiscoActual ? 1100 : 1300, micros());
+    return;
+  }
+  perfilVelocidad = perfil;
+  informarPerfil();
 }
 
 void configurarReferencia(int tipo) {
@@ -148,8 +169,8 @@ void prepararBase(bool automatico) {
   preparacionAutomatica = automatico;
   ensayoArmado = false;
   if (automatico) {
-    Registro::emitirEvento("AUTO_CORTE_OBJETIVO_RPM", static_cast<int>(rpmApagadoAutomatico), micros());
-    Registro::emitirEvento("AUTO_INICIO_OBJETIVO_RPM", static_cast<int>(rpmInicioAutomatico), micros());
+    Registro::emitirEvento("AUTO_CORTE_OBJETIVO_RPM", static_cast<int>(leerRpmCorte()), micros());
+    Registro::emitirEvento("AUTO_INICIO_OBJETIVO_RPM", static_cast<int>(leerRpmInicio()), micros());
   }
   esperandoRecuperacion = false;
   tiempoEnsayoFinalMs = 0;
@@ -260,7 +281,7 @@ void armarAutomatico(Estado modo, int angulo) {
   }
   if (estado == Estado::DescensoLibre) {
     const Medicion::Lectura l = Medicion::leerLectura();
-    if (!l.valida || l.rpm <= rpmInicioAutomatico) {
+    if (!l.valida || l.rpm <= leerRpmInicio()) {
       Registro::emitirEvento("AUTO_ORDEN_TARDIA", 0, micros());
       return;
     }
@@ -377,7 +398,7 @@ void actualizar() {
     const bool reciente = l.valida && isfinite(l.rpm) &&
         l.antiguedadUs <= antiguedadMaximaInicioUs &&
         l.pulsosAceptados - pulsosAlPreparar >= 2;
-    if (estado == Estado::Preparacion && reciente && l.rpm >= rpmApagadoAutomatico) {
+    if (estado == Estado::Preparacion && reciente && l.rpm >= leerRpmCorte()) {
       if (!Motor::establecerEncendido(false)) {
         terminar(Estado::Fallo, "FALLO_MOTOR");
         return;
@@ -387,7 +408,7 @@ void actualizar() {
       Registro::emitirEvento("AUTO_MOTOR_OFF_RPM_X100", static_cast<int>(l.rpm * 100 + 0.5f), micros());
       cambiarEstado(Estado::DescensoLibre);
     } else if (estado == Estado::DescensoLibre && reciente &&
-               l.instanteUs != muestraAlApagarUs && l.rpm <= rpmInicioAutomatico) {
+               l.instanteUs != muestraAlApagarUs && l.rpm <= leerRpmInicio()) {
       if (!ensayoArmado) {
         terminar(Estado::Fallo, "AUTO_SIN_ENSAYO_ARMADO");
         return;
