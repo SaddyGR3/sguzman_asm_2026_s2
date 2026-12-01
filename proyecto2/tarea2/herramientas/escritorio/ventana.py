@@ -238,23 +238,6 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.duracion)
         fila.addWidget(self.boton_duracion)
         caja.addLayout(fila)
-        self.grupo_ganancias_pid, caja_pid = self._grupo('Ganancias PID', caja)
-        self.ganancias_pid = {}
-        for nombre, valor, maximo in (('Kp', .005, .1), ('Ki', .004, .1), ('Kd', 0, .01)):
-            fila_pid = QHBoxLayout()
-            campo = QDoubleSpinBox()
-            campo.setDecimals(6)
-            campo.setRange(0, maximo)
-            campo.setSingleStep(.0001)
-            campo.setValue(valor)
-            self.ganancias_pid[nombre.lower()] = campo
-            fila_pid.addWidget(QLabel(nombre))
-            fila_pid.addWidget(campo, 1)
-            caja_pid.addLayout(fila_pid)
-        self.boton_ganancias_pid = self._boton('Enviar ganancias', self.enviar_ganancias_pid)
-        caja_pid.addWidget(self.boton_ganancias_pid)
-        self.estado_ganancias_pid = self._ayuda('Confirmadas ESP32 · sin confirmar')
-        caja_pid.addWidget(self.estado_ganancias_pid)
         self.boton_preparar = self._boton('Preparar', lambda: self.enviar('auto_preparar'))
         self.boton_pid = self._boton('Iniciar ciclo PID', lambda: self.iniciar_ciclo('auto_pid'))
         fila = QHBoxLayout()
@@ -282,6 +265,24 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.boton_pico)
         caja.addLayout(fila)
 
+        self.grupo_ganancias_pid, caja_pid = self._grupo('Ganancias PID', caja)
+        self.ganancias_pid = {}
+        for nombre, valor, maximo in (('Kp', .005, .1), ('Ki', .004, .1), ('Kd', 0, .01)):
+            fila_pid = QHBoxLayout()
+            campo = QDoubleSpinBox()
+            campo.setDecimals(6)
+            campo.setRange(0, maximo)
+            campo.setSingleStep(.0001)
+            campo.setValue(valor)
+            self.ganancias_pid[nombre.lower()] = campo
+            fila_pid.addWidget(QLabel(nombre))
+            fila_pid.addWidget(campo, 1)
+            caja_pid.addLayout(fila_pid)
+        self.boton_ganancias_pid = self._boton('Enviar ganancias', self.enviar_ganancias_pid)
+        caja_pid.addWidget(self.boton_ganancias_pid)
+        self.estado_ganancias_pid = self._ayuda('Confirmadas ESP32 · sin confirmar')
+        caja_pid.addWidget(self.estado_ganancias_pid)
+
         _, caja = self._grupo('Control manual y calibración', controles)
         fila = QHBoxLayout()
         self.angulo_manual = QSpinBox()
@@ -292,7 +293,7 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.angulo_manual)
         fila.addWidget(self.boton_angulo)
         caja.addLayout(fila)
-        caja.addWidget(self._ayuda('Rango manual de 0 a 90°. Para ensayos automáticos se usa 25 a 45°.'))
+        caja.addWidget(self._ayuda('Rango manual de 0 a 90°. Para ensayos automáticos se usa 32 a 45°.'))
         fila = QHBoxLayout()
         self.boton_motor_on = self._boton('Encender motor', lambda: self.enviar('motor_on'))
         self.boton_motor_off = self._boton('Apagar motor', lambda: self.enviar('motor_off'))
