@@ -43,6 +43,15 @@ void procesarComando(const char *comando) {
     Ensayos::informarEstado();
     return;
   }
+  if (strcmp(comando, "perfil") == 0) {
+    Ensayos::informarPerfil();
+    return;
+  }
+  if (strcmp(comando, "perfil_1300") == 0 || strcmp(comando, "perfil_1100") == 0) {
+    Ensayos::configurarPerfil(strcmp(comando, "perfil_1100") == 0
+        ? PerfilVelocidad::DiscoActual : PerfilVelocidad::RapidoAnterior);
+    return;
+  }
   if (strcmp(comando, "ganancias") == 0) {
     ControlPID::informarGanancias();
     return;

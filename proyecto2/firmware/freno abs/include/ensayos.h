@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "configuracion.h"
 
 namespace Ensayos {
 enum class Estado {
@@ -14,6 +15,10 @@ enum class Estado {
 };
 
 void iniciar();
+void configurarPerfil(Configuracion::PerfilVelocidad perfil);
+void informarPerfil();
+float leerRpmInicio();
+float leerRpmCorte();
 void preparar();
 void prepararAutomatico();
 void armarFijoAutomatico(int angulo);

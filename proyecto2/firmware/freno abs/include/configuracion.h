@@ -28,18 +28,14 @@ constexpr uint32_t tiempoMaximoPreparacionMs = 60000;
 // Con 4 V en la alimentacion del driver, el montaje alcanza 1400 RPM.
 // Conservar el perfil de 1200/1100 para repetir las pruebas anteriores.
 enum class PerfilVelocidad { DiscoActual, RapidoAnterior };
-constexpr PerfilVelocidad perfilVelocidad = PerfilVelocidad::RapidoAnterior;
+constexpr PerfilVelocidad perfilVelocidadInicial = PerfilVelocidad::RapidoAnterior;
 constexpr float rpmCorteDiscoActual = 1200.0f;
 constexpr float rpmInicioDiscoActual = 1100.0f;
 constexpr float rpmCorteRapidoAnterior = 1400.0f;
 constexpr float rpmInicioRapidoAnterior = 1300.0f;
-constexpr float rpmApagadoAutomatico = perfilVelocidad == PerfilVelocidad::DiscoActual
-    ? rpmCorteDiscoActual : rpmCorteRapidoAnterior;
-constexpr float rpmInicioAutomatico = perfilVelocidad == PerfilVelocidad::DiscoActual
-    ? rpmInicioDiscoActual : rpmInicioRapidoAnterior;
 constexpr uint32_t tiempoMaximoDescensoMs = 15000;
-static_assert(rpmApagadoAutomatico > rpmInicioAutomatico && rpmInicioAutomatico > 0,
-              "Umbrales automaticos inconsistentes");
+static_assert(rpmCorteDiscoActual > rpmInicioDiscoActual && rpmInicioDiscoActual > 0,
+              "Umbrales del disco actual inconsistentes");
 static_assert(rpmCorteRapidoAnterior > rpmInicioRapidoAnterior,
               "Umbrales del perfil rapido inconsistentes");
 // Antiguedad maxima para iniciar un ensayo.
