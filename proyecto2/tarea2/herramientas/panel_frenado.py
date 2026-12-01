@@ -3,7 +3,7 @@
 
 Python 3.10 o posterior. Solo el modo ESP32 requiere pyserial. La simulacion
 requiere g++ y compila el PID y la conversion angular reales en una carpeta temporal.
-No sube firmware ni modifica sus ganancias. El servidor escucha solo en 127.0.0.1.
+No sube firmware; permite ajustar ganancias por comandos entre ensayos. El servidor escucha solo en 127.0.0.1.
 """
 from __future__ import annotations
 import argparse
@@ -46,8 +46,13 @@ def limpiar(objeto):
 def validar_comando(comando):
     if not isinstance(comando,str): raise ValueError('Comando invalido')
     if comando in {'preparar','pid','cancelar','estado','v','?','motor_off','motor_on',
-                   '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid'}: return comando
+                   '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias'}: return comando
     if comando in {'curva_'+c for c in CURVAS}: return comando
+    ganancia = re.fullmatch(r'(kp|ki|kd)([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)', comando)
+    if ganancia:
+        valor = float(ganancia[2])
+        if math.isfinite(valor) and 0 <= valor <= {'kp': .1, 'ki': .1, 'kd': .01}[ganancia[1]]:
+            return comando
     patron = re.fullmatch(r'(g|p|fijo|auto_fijo|tiempo)(\d+)',comando)
     if patron:
         tipo,numero=patron[1],int(patron[2])
@@ -79,6 +84,7 @@ class Banco:
         self.curva='lineal'
         self.marcas_por_vuelta=None
         self.intervalos_medicion=None
+        self.ganancias_pid={}
         self.estado='DESCONECTADO'
         self.error=''
         self.carpeta=''
@@ -111,6 +117,14 @@ class Banco:
         with self.lock:
             self.recibido=time.monotonic()
             if tipo=='eventos':
+                if len(fila) >= 3 and fila[1] in ('PID_KP_X1000000','PID_KI_X1000000','PID_KD_X1000000'):
+                    try:
+                        valor = int(fila[2]) / 1000000
+                        clave = fila[1].split('_')[1].lower()
+                        if 0 <= valor <= {'kp': .1, 'ki': .1, 'kd': .01}[clave]:
+                            self.ganancias_pid[clave] = valor
+                    except ValueError:
+                        pass
                 if fila[1]=='REFERENCIA_TIPO':
                     self.curva=next((c for c,v in CURVAS.items() if str(v)==fila[2]),self.curva)
                 if fila[1] in ('MARCAS_POR_VUELTA','MEDICION_INTERVALOS'):
@@ -179,6 +193,7 @@ class Banco:
             edad=None if self.recibido is None else time.monotonic()-self.recibido
             return limpiar(dict(fuente=self.fuente,curva=self.curva,conexion=self.estado,error=self.error,
                 marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
+                ganancias_pid=self.ganancias_pid,
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -217,6 +232,7 @@ class Banco:
             with self.lock:
                 self.fuente=fuente; self.curva=curva if simulador else None; self.estado='CONECTADO'; self.error=''; self.carpeta=str(carpeta)
                 self.marcas_por_vuelta=None; self.intervalos_medicion=None
+                self.ganancias_pid={}
                 self.historia.clear(); self.ultimo={}; self.angulo=None; self.recibido=None
                 self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
                 self.diagnosticado=None; self.rpm_csv=None
@@ -264,6 +280,10 @@ class Banco:
                     for linea in lineas:
                         crudo.write(linea+'\n'); crudo.flush()
                         if self.recibir_sensor(linea,sensor): continue
+                        if not simulador and linea.startswith('#READY'):
+                            # Abrir USB puede reiniciar la placa: consultar otra vez tras su arranque.
+                            with self.lock: self.ganancias_pid = {}
+                            self.enviar('ganancias')
                         if linea.startswith(('#ESTADO,','#READY','#HELP')): self.evento(linea)
                         registro.procesar(linea)
         except Exception as exc:
@@ -282,6 +302,8 @@ class Banco:
                 validar_comando(comando)
                 if self.fuente=='ESP32' and comando not in ('curva_lineal','curva_exponencial'):
                     raise ValueError('El coseno sigue disponible solo en simulacion')
+            if isinstance(comando, str) and (comando == 'ganancias' or comando.startswith(('kp','ki','kd'))) and self.fuente != 'ESP32':
+                raise ValueError('Las ganancias en tiempo de ejecución requieren la ESP32; configura la simulación antes de iniciarla')
             if comando in ('sensor_on','sensor_off') and self.fuente!='ESP32':
                 raise ValueError('El diagnóstico GPIO34 requiere la ESP32 física')
             if comando=='pico_simulado':

@@ -1,7 +1,15 @@
 #pragma once
 #include "pid.h"
 namespace ControlPID {
+enum class Ganancia { Kp, Ki, Kd };
+struct Ganancias { float kp, ki, kd; };
+constexpr float kpMaximo = 0.1f;
+constexpr float kiMaximo = 0.1f;
+constexpr float kdMaximo = 0.01f;
 void iniciar();
+Ganancias leerGanancias();
+bool configurarGanancia(Ganancia tipo, float valor);
+void informarGanancias();
 bool listoParaActuar();
 void reiniciar();
 bool precargarArranque(float accion);

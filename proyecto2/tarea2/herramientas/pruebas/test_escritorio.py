@@ -3,6 +3,7 @@ import copy
 import csv
 import importlib.util
 import json
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -19,7 +20,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtWidgets import QApplication, QFileDialog, QScrollArea
 from escritorio.ventana import VentanaBanco
-from panel_frenado import Banco
+from panel_frenado import Banco, DestinoCSV, validar_comando
+from registrar_ensayo import Registro
 import banco_frenado
 
 
@@ -97,6 +99,114 @@ class PruebasEscritorio(unittest.TestCase):
             ventana.banco.desconectar()
         ventana.close()
         self.app.processEvents()
+
+    def test_ganancias_pid_envio_confirmacion_y_bloqueo(self):
+        banco = BancoFalso()
+        banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'})
+        ventana = self.crear(banco)
+        self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
+        for clave, defecto, maximo in (('kp', .005, .1), ('ki', .004, .1), ('kd', 0, .01)):
+            campo = ventana.ganancias_pid[clave]
+            self.assertEqual(campo.value(), defecto)
+            self.assertEqual((campo.minimum(), campo.maximum(), campo.decimals()), (0, maximo, 6))
+        ventana.ganancias_pid['kp'].setValue(.006)
+        ventana.ganancias_pid['kd'].setValue(.0005)
+        ventana.boton_ganancias_pid.click()
+        self.assertEqual(banco.ordenes, ['kp0.006000', 'ki0.004000', 'kd0.000500'])
+        self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
+        banco.estado['ganancias_pid'] = dict(kp=.005, ki=.004, kd=.0005)
+        ventana.actualizar()
+        self.assertIn('Kp 0.005000', ventana.estado_ganancias_pid.text())
+        self.assertIn('Kd 0.000500', ventana.estado_ganancias_pid.text())
+        self.assertNotIn('0.006000', ventana.estado_ganancias_pid.text())
+        banco.ordenes.clear()
+        for modo in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'):
+            banco.estado['ultimo']['modo'] = modo
+            ventana.actualizar()
+            self.assertFalse(ventana.boton_ganancias_pid.isEnabled())
+            ventana.boton_ganancias_pid.click()
+            ventana.enviar_ganancias_pid()  # La funcion tambien se protege de un estado desactualizado.
+            self.assertEqual(banco.ordenes, [])
+        banco.estado['ultimo']['modo'] = 'FINALIZADO'
+        ventana.actualizar()
+        self.assertTrue(ventana.boton_ganancias_pid.isEnabled())
+        banco.estado['fuente'] = 'SIMULACION'
+        ventana.actualizar()
+        self.assertFalse(ventana.boton_ganancias_pid.isEnabled())
+
+    def test_conexion_consulta_ganancias_sin_enviar_campos(self):
+        banco = BancoFalso()
+        def abrir(opciones):
+            banco.estado.update(activo=True, fuente='ESP32', ultimo={'modo': 'REPOSO'}, ganancias_pid={})
+        banco.iniciar = abrir
+        ventana = self.crear(banco)
+        ventana.puerto.setCurrentText('puerto-ficticio')
+        ventana.ganancias_pid['kp'].setValue(.02)
+        ventana.conectar()
+        self.esperar(lambda: not ventana._trabajos)
+        self.assertEqual(banco.ordenes, ['ganancias'])
+        self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
+
+    def test_ganancias_parser_estado_y_csv(self):
+        banco = Banco('/tmp/no-usado')
+        archivo = io.StringIO()
+        registro = Registro(io.StringIO(), DestinoCSV(archivo, 'eventos', banco), silencioso=True)
+        self.assertEqual(banco.estado_actual()['ganancias_pid'], {})
+        for clave, valor in (('KP', 6000), ('KI', 4000), ('KD', 500)):
+            registro.procesar(f'#EVENT,100,PID_{clave}_X1000000,{valor}')
+        self.assertEqual(banco.estado_actual()['ganancias_pid'], dict(kp=.006, ki=.004, kd=.0005))
+        registro.procesar('#EVENT,101,PID_GANANCIA_RECHAZADA,0')
+        self.assertEqual(banco.estado_actual()['ganancias_pid']['kp'], .006)
+        for clave in ('KP', 'KI', 'KD'):
+            self.assertIn('PID_' + clave + '_X1000000', archivo.getvalue())
+        self.assertIn('PID_GANANCIA_RECHAZADA', archivo.getvalue())
+        # La confirmacion no depende de que el evento siga visible en el historial.
+        for i in range(200): banco.evento('Otro evento')
+        self.assertEqual(banco.estado_actual()['ganancias_pid']['kd'], .0005)
+
+    def test_arranque_usb_consulta_y_guarda_ganancias(self):
+        class PuertoFalso:
+            in_waiting = 1
+            def __init__(self):
+                self.ordenes = []
+                self.partes = [b'#READY: firmware de prueba\n']
+            def write(self, datos):
+                self.ordenes.append(datos)
+                if datos == b'ganancias\n':
+                    self.partes.append(b'#EVENT,-1,PID_KP_X1000000,5000\n'
+                        b'#EVENT,-1,PID_KI_X1000000,4000\n#EVENT,-1,PID_KD_X1000000,500\n')
+            def flush(self): pass
+            def close(self): pass
+            def read(self, cantidad):
+                if self.partes: return self.partes.pop(0)
+                time.sleep(.01)
+                return b''
+        puerto = PuertoFalso()
+        with tempfile.TemporaryDirectory() as temporal:
+            banco = Banco(temporal)
+            falso = SimpleNamespace(Serial=lambda *args, **kwargs: puerto)
+            try:
+                with patch.dict(sys.modules, {'serial': falso}):
+                    banco.iniciar(dict(fuente='ESP32', puerto='ficticio'))
+                self.esperar(lambda: banco.estado_actual()['ganancias_pid'].get('kd') == .0005)
+                self.assertEqual(puerto.ordenes, [b'ganancias\n'])
+                # Los valores provienen de los eventos de la placa y se guardan en la captura.
+                banco.desconectar()
+                archivo = Path(banco.carpeta) / 'eventos_1.csv'
+                self.assertIn('PID_KD_X1000000,500', archivo.read_text())
+                # Al volver a conectar no conservar confirmaciones de la sesion anterior.
+                puerto.partes.clear()
+                with patch.dict(sys.modules, {'serial': falso}):
+                    banco.iniciar(dict(fuente='ESP32', puerto='ficticio'))
+                self.assertEqual(banco.estado_actual()['ganancias_pid'], {})
+            finally:
+                banco.desconectar()
+
+    def test_validacion_comandos_ganancias(self):
+        for comando in ('ganancias', 'kp0.005000', 'ki0', 'kd0.0005', 'kp0.1', 'ki0.1', 'kd0.01', 'kd5e-4'):
+            self.assertEqual(validar_comando(comando), comando)
+        for comando in ('kp-1', 'kinan', 'kdinf', 'kp0.100001', 'ki0.100001', 'kd0.010001', 'kp', 'kd.001x', 'kd0\npreparar'):
+            with self.assertRaises(ValueError): validar_comando(comando)
 
     def test_seleccion_usb_no_abre_ni_elige_entre_varios(self):
         ventana = self.crear()
