@@ -52,6 +52,15 @@ void procesarComando(const char *comando) {
         ? PerfilVelocidad::DiscoActual : PerfilVelocidad::RapidoAnterior);
     return;
   }
+  if (strcmp(comando, "periodo_pid") == 0) {
+    ControlPID::informarPeriodo();
+    return;
+  }
+  if (strncmp(comando, "periodo", 7) == 0) {
+    int periodo;
+    ControlPID::configurarPeriodoMs(leerEntero(comando + 7, periodo) ? periodo : -1);
+    return;
+  }
   if (strcmp(comando, "ganancias") == 0) {
     ControlPID::informarGanancias();
     return;

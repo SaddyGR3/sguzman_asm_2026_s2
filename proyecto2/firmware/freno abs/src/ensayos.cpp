@@ -49,12 +49,13 @@ void terminar(Estado destino, const char *motivo) {
   esperandoRecuperacion = false;
   confirmandoFin = false;
   preparacionAutomatica = ensayoArmado = false;
-  ControlPID::reiniciar();
   if (destino != Estado::Finalizado) Referencia::reiniciar();
   Motor::establecerEncendido(false);
   // La orden directa tambien detiene cualquier rampa pendiente.
   if (eraPID) Freno::aplicarAccion(0);
   else Freno::fijarAngulo(anguloLiberado);
+  if (eraPID) ControlPID::informarTemporizacion();
+  ControlPID::reiniciar();
   Registro::emitirEvento(motivo, static_cast<int>(numeroEnsayo), micros());
   cambiarEstado(destino);
 }
@@ -245,6 +246,7 @@ void iniciarEnsayo(Estado modo, int angulo, bool automatico = false) {
     Registro::emitirEvento("PID_MODELO_ANTICIPACION", anticipado ? 1 : 0, micros());
     Registro::emitirEvento("PID_BASE_INICIAL_X1000000", static_cast<int>(accionInicial * 1000000.0f + 0.5f), micros());
     ControlPID::informarGanancias();
+    ControlPID::informarPeriodo();
     Registro::emitirEvento("PID_ANGULO_MINIMO", anguloMinimoEnsayo, micros());
     Registro::emitirEvento("PID_ANGULO_LIBERADO", anguloLiberado, micros());
   }

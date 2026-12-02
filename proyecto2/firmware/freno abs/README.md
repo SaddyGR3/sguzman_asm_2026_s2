@@ -263,3 +263,15 @@ La preparación tiene un máximo de 60 segundos y el descenso libre uno de 15 se
 Los eventos AUTO_CORTE_OBJETIVO_RPM y AUTO_INICIO_OBJETIVO_RPM guardan los umbrales. AUTO_FIJO_ARMADO guarda el ángulo. MOTOR_CMD y AUTO_MOTOR_OFF_RPM_X100 identifican el corte y su velocidad. AUTO_INICIO_RPM_X100 y ENSAYO_FIJO_INICIO identifican el inicio del freno. RPM_INICIAL_X100 y REFERENCIA_LINEAL_MS permiten reconstruir la referencia. Los campos X100 están expresados en RPM multiplicadas por cien. Los formatos de los CSV existentes se conservan.
 
 Los umbrales y tiempos están en configuracion.h. La simulación lee esos valores del código compilado y reproduce el ciclo con su planta ficticia. Esto no valida la respuesta física. Para completar el ciclo simulado, su objetivo de aceleración debe ser superior al umbral de apagado.
+
+## Periodo PID seleccionable entre ensayos
+
+Los comandos periodo20 y periodo50 seleccionan 20 o 50 ms. periodo_pid consulta el activo. La respuesta PID_PERIODO_US confirma 20000 o 50000. Una selección inválida o durante preparación, descenso, ensayo fijo o PID emite PID_PERIODO_RECHAZADO y conserva la configuración anterior. Las consultas siguen permitidas.
+
+Se usa el mismo controlador para ambos periodos. La integral conserva su incremento Ki por error por tiempo real transcurrido. La derivada se actualiza con la fecha de una medición nueva y conserva el filtro existente. Las ganancias, el sensor, la anticipación y la referencia no cambian por seleccionar otro periodo. Se mantiene el límite máximo de intervalo en 100 ms para ambos casos. Superarlo conserva el fallo temporal.
+
+La selección permanece entre ensayos, cancelaciones, cambio de ganancias y reinicio del reloj mediante r. Un reinicio de placa restaura los 20 ms predeterminados. No se guarda en memoria permanente.
+
+Al comenzar cada PID se emite PID_PERIODO_US. Antes de reiniciar el controlador al finalizar se emiten PID_CALCULOS, PID_DT_MIN_US, PID_DT_MAX_US, PID_CALCULO_MAX_US y PID_OMITIDOS. No se agregan columnas al CSV de diagnóstico histórico. Los intervalos excluyen el primer cálculo de cada arranque o reanudación, cuyo dt es cero. La pérdida de medición conserva el tratamiento existente y debe evaluarse aparte.
+
+Las pruebas host verifican el uso efectivo de 20 y 50 ms, los bloqueos, las consultas, la conservación al cambiar ganancias, la recuperación del valor inicial al reiniciar y el resumen temporal. La compilación y estas pruebas no validan la respuesta física del montaje.

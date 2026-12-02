@@ -5,6 +5,7 @@ hilos para mantener la ventana disponible. Solo el hilo de Qt modifica widgets.
 """
 from pathlib import Path
 import signal
+import json
 import time
 
 from PySide6.QtCore import QThread, QTimer, Qt, QUrl, Signal, Slot
@@ -18,6 +19,8 @@ from PySide6.QtWidgets import (
 
 from panel_frenado import Banco, RAIZ, seleccionar_puertos_usb
 from .graficas import AZUL, NARANJA, VERDE, Grafica, numero
+from .comparacion import VentanaComparacion
+from comparar_capturas import cargar_captura, comparar
 
 ACTIVOS = {'PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'}
 NOMBRES_CURVA = {'lineal': 'Lineal', 'exponencial': 'Exponencial normalizada', 'coseno': 'Coseno suave'}
@@ -86,6 +89,10 @@ class VentanaBanco(QMainWindow):
         self._confirmaciones_pid_vistas = {}
         self._confirmacion_perfil_vista = None
         self._perfil_editado = False
+        self._confirmacion_periodo_vista = None
+        self._periodo_editado = False
+        self.comparador = None
+        self._ronda_resultado_visto = None
         self._puertos = None
         self._cierre_al_terminar = False
         self._espera_cancelacion = None
@@ -282,6 +289,24 @@ class VentanaBanco(QMainWindow):
         caja.addLayout(fila)
 
         self.grupo_ganancias_pid, caja_pid = self._grupo('Ganancias PID', caja)
+        caja_pid.addWidget(QLabel('Periodo de cálculo'))
+        self.periodo_pid = QComboBox()
+        self.periodo_pid.addItem('20 ms · 50 cálculos/s', 20)
+        self.periodo_pid.addItem('50 ms · 20 cálculos/s', 50)
+        caja_pid.addWidget(self.periodo_pid)
+        self.boton_periodo_pid = self._boton('Enviar periodo', self.enviar_periodo_pid)
+        caja_pid.addWidget(self.boton_periodo_pid)
+        self.estado_periodo_pid = self._ayuda('Confirmado ESP32 · sin confirmar')
+        caja_pid.addWidget(self.estado_periodo_pid)
+        self.estado_envio_periodo = self._ayuda('Esperando confirmación de la ESP32.')
+        caja_pid.addWidget(self.estado_envio_periodo)
+        self.periodo_pid.currentIndexChanged.connect(self._editar_periodo_pid)
+        self.boton_ronda = self._boton('Iniciar ronda · 20 ms y 50 ms', self.iniciar_ronda)
+        caja_pid.addWidget(self.boton_ronda)
+        self.estado_ronda = self._ayuda('Dos ensayos consecutivos con la misma configuración.')
+        caja_pid.addWidget(self.estado_ronda)
+        self.boton_resultado_ronda = self._boton('Ver resultados de ronda', lambda: self.ver_resultados_ronda(forzar=True))
+        caja_pid.addWidget(self.boton_resultado_ronda)
         self.ganancias_pid = {}
         for nombre, valor, maximo in (('Kp', .005, .1), ('Ki', .004, .1), ('Kd', 0, .01)):
             fila_pid = QHBoxLayout()
@@ -340,6 +365,8 @@ class VentanaBanco(QMainWindow):
         caja.addWidget(self.carpeta)
         self.boton_carpeta = self._boton('Abrir carpeta de captura', self.abrir_carpeta)
         caja.addWidget(self.boton_carpeta)
+        self.boton_comparar = self._boton('Comparar capturas PID', self.abrir_comparador)
+        caja.addWidget(self.boton_comparar)
         controles.addStretch()
 
         scroll = QScrollArea()
@@ -559,6 +586,7 @@ class VentanaBanco(QMainWindow):
             if datos['fuente'] == 'ESP32':
                 self.enviar('ganancias')
                 self.enviar('perfil')
+                self.enviar('periodo_pid')
             self.mensaje('Fuente conectada. Captura automática activa.')
             self.actualizar()
 
@@ -647,6 +675,116 @@ class VentanaBanco(QMainWindow):
             return
         self.enviar('perfil_' + str(self.perfil.currentData()))
 
+    def _actualizar_periodo_pid(self, estado):
+        periodo = estado.get('periodo_pid_us')
+        confirmacion = (estado.get('confirmacion_periodo_pid'), periodo)
+        if confirmacion != self._confirmacion_periodo_vista:
+            self._confirmacion_periodo_vista = confirmacion
+            if periodo in (20000, 50000):
+                self.periodo_pid.blockSignals(True)
+                self.periodo_pid.setCurrentIndex(self.periodo_pid.findData(periodo // 1000))
+                self.periodo_pid.blockSignals(False)
+                self._periodo_editado = False
+        self.estado_periodo_pid.setText('Confirmado ESP32 · ' +
+            (f'{periodo // 1000} ms' if periodo in (20000, 50000) else 'sin confirmar'))
+        self._marcar_periodo_pid()
+
+    def _editar_periodo_pid(self):
+        self._periodo_editado = True
+        self._marcar_periodo_pid()
+
+    def _marcar_periodo_pid(self):
+        periodo = (self.actual or {}).get('periodo_pid_us')
+        if periodo == self.periodo_pid.currentData() * 1000:
+            texto = 'Periodo confirmado.'
+        elif periodo is None and not self._periodo_editado:
+            texto = 'Esperando confirmación de la ESP32. Requiere firmware compatible.'
+        else:
+            texto = 'Sin confirmar · pulsa Enviar periodo.'
+        self.estado_envio_periodo.setText(texto)
+
+    def enviar_periodo_pid(self):
+        estado = self.banco.estado_actual()
+        if not estado.get('activo') or estado.get('fuente') != 'ESP32' or estado.get('ultimo', {}).get('modo') in ACTIVOS:
+            self.mensaje('El periodo se envía a la ESP32 entre ensayos.', error=True)
+            return
+        self.enviar('periodo' + str(self.periodo_pid.currentData()))
+
+    def iniciar_ronda(self):
+        estado = self.banco.estado_actual()
+        ganancias = estado.get('ganancias_pid', {})
+        if any(k not in ganancias or round(c.value() * 1000000) != round(ganancias[k] * 1000000)
+               for k, c in self.ganancias_pid.items()):
+            self.mensaje('Envía y confirma las ganancias seleccionadas antes de iniciar la ronda.', error=True)
+            return
+        if estado.get('perfil_inicio_rpm') != self.perfil.currentData():
+            self.mensaje('Envía y confirma la velocidad inicial antes de iniciar la ronda.', error=True)
+            return
+        try:
+            self.banco.iniciar_ronda(dict(curva=self.curva.currentData(),
+                duracion_ms=round(self.duracion.value() * 1000)))
+            self.mensaje('Ronda iniciada · primero 20 ms y después 50 ms.')
+        except (ValueError, OSError) as exc:
+            self.mensaje(str(exc), error=True)
+        self.actualizar()
+
+    def _actualizar_ronda(self, estado):
+        r = estado.get('ronda_periodos', {})
+        fase = r.get('fase', 'SIN RONDA')
+        nombres = {'CONFIGURANDO': 'Confirmando configuración', 'ESPERANDO INICIO': 'Preparando el giro',
+            'ENSAYO': 'Ensayo en curso', 'ESPERANDO REPOSO': 'Esperando baja velocidad o parada inferida estable',
+            'FINALIZANDO': 'Confirmando el final', 'COMPLETADA': 'Ronda completada', 'INTERRUMPIDA': 'Ronda interrumpida'}
+        texto = nombres.get(fase, 'Dos ensayos consecutivos con la misma configuración.')
+        if r.get('activa'):
+            texto += ' · ' + str(r['periodo_ms']) + ' ms'
+        if r.get('motivo'):
+            texto += '\n' + r['motivo']
+        self.estado_ronda.setText(texto)
+        if fase == 'COMPLETADA' and r.get('id') != self._ronda_resultado_visto:
+            self.ver_resultados_ronda()
+
+    def ver_resultados_ronda(self, forzar=False):
+        estado = self.banco.estado_actual()
+        ronda = estado.get('ronda_periodos', {})
+        if ronda.get('fase') != 'COMPLETADA':
+            return
+        if not forzar and ronda.get('id') == self._ronda_resultado_visto:
+            return
+        if 'resultado_ronda' in self._trabajos:
+            return
+        self._ronda_resultado_visto = ronda['id']
+        carpeta = Path(estado['carpeta'])
+
+        def leer():
+            ensayos = cargar_captura(carpeta)
+            elegidos = []
+            for c in ronda['corridas']:
+                candidatos = [e for e in ensayos if e.numero == c['numero'] and e.inicio_ms == c['inicio_ms']]
+                if len(candidatos) != 1:
+                    raise ValueError('No se pudo identificar de forma única un ensayo de la ronda.')
+                elegidos.append(candidatos[0])
+            resultado = comparar(*elegidos)
+            resumen = {k: v for k, v in resultado.items() if k != 'grafica'}
+            ruta = carpeta / ('comparacion_ronda_' + ronda['id'] + '.json')
+            ruta.write_text(json.dumps(dict(ronda=ronda, comparacion=resumen), ensure_ascii=False,
+                                      indent=2, allow_nan=False), encoding='utf-8')
+            return elegidos
+
+        def mostrar(ensayos):
+            self.abrir_comparador()
+            for i, ensayo in enumerate(ensayos):
+                self.comparador.establecer_captura(i, carpeta, [ensayo])
+            self.mensaje('Ronda completada. Resultados abiertos y comparación guardada en la captura.')
+
+        self._ejecutar('resultado_ronda', leer, mostrar)
+
+    def abrir_comparador(self):
+        if self.comparador is None:
+            self.comparador = VentanaComparacion(self, self.banco.salida if hasattr(self.banco, 'salida') else RAIZ.parent / 'capturas')
+        self.comparador.show()
+        self.comparador.raise_()
+        self.comparador.activateWindow()
+
     def enviar_texto(self):
         texto = self.comando.text().strip()
         if texto and self.enviar(texto):
@@ -684,7 +822,8 @@ class VentanaBanco(QMainWindow):
         conectado = bool(estado.get('activo'))
         ocupado = self._ocupado() or self._espera_cancelacion is not None
         real = (estado.get('fuente') if conectado else self.fuente.currentData()) == 'ESP32'
-        en_ensayo = conectado and estado.get('ultimo', {}).get('modo') in ACTIVOS
+        ronda_activa = estado.get('ronda_periodos', {}).get('activa', False)
+        en_ensayo = conectado and (estado.get('ultimo', {}).get('modo') in ACTIVOS or ronda_activa)
         self.fuente.setEnabled(not conectado and not ocupado)
         self.campos_sim.setEnabled(not conectado and not ocupado)
         self.puerto.setEnabled(not conectado and not ocupado)
@@ -696,6 +835,8 @@ class VentanaBanco(QMainWindow):
         for campo in self.ganancias_pid.values():
             campo.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_ganancias_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
+        self.periodo_pid.setEnabled(real and not en_ensayo and not ocupado)
+        self.boton_periodo_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.perfil.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_perfil.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.boton_pico.setEnabled(conectado and not real and not ocupado)
@@ -708,6 +849,15 @@ class VentanaBanco(QMainWindow):
         self.curva.setEnabled(not en_ensayo and not ocupado)
         self.boton_curva.setEnabled(conectado and not en_ensayo and not ocupado)
         self.boton_carpeta.setEnabled(bool(estado.get('carpeta')))
+        self.boton_ronda.setEnabled(conectado and real and not en_ensayo and not ocupado)
+        self.boton_resultado_ronda.setEnabled(estado.get('ronda_periodos', {}).get('fase') == 'COMPLETADA'
+            and 'resultado_ronda' not in self._trabajos)
+        if ronda_activa:
+            for boton in self.botones_comando:
+                boton.setEnabled(conectado and not ocupado and boton in
+                    (self.boton_cancelar, self.boton_motor_off, self.boton_estado))
+        for campo in (self.duracion, self.angulo_fijo, self.angulo_manual, self.comando):
+            campo.setEnabled(not ronda_activa and not ocupado)
         if real:
             activa = NOMBRES_CURVA.get(estado.get('curva'), 'sin confirmar')
             self.estado_curva.setText('ESP32 · figura activa ' + activa + '. Pulsa Aplicar figura para confirmar la selección.')
@@ -720,6 +870,8 @@ class VentanaBanco(QMainWindow):
         d = estado.get('ultimo', {})
         self._actualizar_ganancias_pid(estado)
         self._actualizar_perfil(estado)
+        self._actualizar_periodo_pid(estado)
+        self._actualizar_ronda(estado)
         edad = estado.get('edad_diag_s')
         calidad = 'esperando diagnóstico' if edad is None else 'diagnóstico hace ' + numero(edad, 1) + ' s'
         if estado.get('activo') and (edad is None or edad > 1):
@@ -826,7 +978,8 @@ class VentanaBanco(QMainWindow):
             return
         estado = self.banco.estado_actual()
         d = estado.get('ultimo', {})
-        activo = d.get('modo') in ACTIVOS or d.get('motor_encendido') == 1
+        activo = (d.get('modo') in ACTIVOS or d.get('motor_encendido') == 1
+                  or estado.get('ronda_periodos', {}).get('activa', False))
         if not estado.get('activo') and estado.get('fuente') == 'ESP32' and activo:
             if not self.confirmar_sin_conexion(cerrar):
                 return
