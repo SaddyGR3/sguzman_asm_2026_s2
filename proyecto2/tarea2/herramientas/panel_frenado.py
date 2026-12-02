@@ -28,6 +28,7 @@ from panel.simulacion import Simulacion
 from panel.referencias import CURVAS
 from panel.presentacion import velocidad_para_pantalla
 from ronda_periodos import RondaPeriodos
+from antibloqueo_panel import Confirmacion, comandos as comandos_ab, validar as validar_ab, describir as describir_ab, CAMPOS as CAMPOS_AB
 from ronda_identificacion import RondaIdentificacion
 
 def ahora():
@@ -49,6 +50,12 @@ def validar_comando(comando):
     if not isinstance(comando,str): raise ValueError('Comando invalido')
     if comando in {'preparar','pid','cancelar','estado','v','?','motor_off','motor_on',
                    '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias','perfil','perfil_1300','perfil_1100','periodo_pid','periodo20','periodo50'}: return comando
+    if comando in {'antibloqueo', 'ab_editar', 'ab_aplicar', 'ab_descartar'}: return comando
+    if isinstance(comando, str) and comando.startswith('ab_'):
+        for clave, (menor, mayor, _) in CAMPOS_AB.items():
+            m = re.fullmatch('ab_' + clave + r'(\d+)', comando)
+            if m and menor <= int(m[1]) <= mayor:
+                return comando
     if comando in {'curva_'+c for c in CURVAS}: return comando
     ganancia = re.fullmatch(r'(kp|ki|kd)([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)', comando)
     if ganancia:
@@ -92,6 +99,12 @@ class Banco:
         self.confirmaciones_ganancias_pid={}
         self.perfil_inicio_rpm=None
         self.confirmacion_perfil=None
+        self.antibloqueo = None
+        self.confirmacion_antibloqueo = None
+        self._bloque_ab = Confirmacion()
+        self.ab_pendiente = None
+        self.ab_error = ''
+        self.ab_resumen = dict(detecciones=0, liberaciones=0, fase='Sin ensayo')
         self.periodo_pid_us=None
         self.confirmacion_periodo_pid=None
         self.estado='DESCONECTADO'
@@ -129,8 +142,67 @@ class Banco:
         temporal.write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding='utf-8')
         temporal.replace(ruta)
 
+    def configurar_antibloqueo(self, ajustes):
+        lote = comandos_ab(ajustes)
+        with self.lock:
+            if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive() or self.detener.is_set()):
+                raise ValueError('Conecta la ESP32 para configurar el antibloqueo.')
+            if self.ronda.activa or self.identificacion.activa or self.ultimo.get('modo') in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'):
+                raise ValueError('Configura el antibloqueo entre ensayos.')
+            if self.ab_pendiente or not self.ordenes.empty():
+                raise ValueError('Espera las confirmaciones de las órdenes pendientes.')
+            # Ningun otro productor de ordenes puede intercalar comandos durante este lote.
+            self.ab_pendiente = dict(ajustes=dict(ajustes), inicio=time.monotonic())
+            self.ab_error = ''
+            self._bloque_ab = Confirmacion()
+            for comando in lote:
+                self.ordenes.put_nowait(comando)
+            self.evento('Configuración de antibloqueo enviada · esperando confirmación completa')
+
+    def _evento_antibloqueo(self, fila):
+        try:
+            valor = int(fila[2])
+        except (ValueError, TypeError, IndexError):
+            self._bloque_ab = Confirmacion()
+            return
+        tipo = fila[1]
+        if tipo == 'REINICIO':
+            self.antibloqueo = self.confirmacion_antibloqueo = None
+            self._bloque_ab = Confirmacion()
+            self.ab_error = 'La ESP32 se reinició durante la configuración.' if self.ab_pendiente else ''
+            self.ab_pendiente = None
+            self.ab_resumen = dict(detecciones=0, liberaciones=0, fase='Sin ensayo')
+        ajustes = self._bloque_ab.evento(tipo, valor)
+        if ajustes is not None:
+            self.antibloqueo = ajustes
+            self.confirmacion_antibloqueo = self.secuencia + 1
+            if self.ab_pendiente:
+                self.ab_error = '' if ajustes == self.ab_pendiente['ajustes'] else 'La ESP32 confirmó valores distintos de los enviados. Consulta o vuelve a enviar.'
+                self.ab_pendiente = None
+            else:
+                self.ab_error = ''
+        if tipo == 'AB_CFG_RECHAZADA':
+            self.ab_error = 'La ESP32 rechazó la configuración del antibloqueo.'
+            self.ab_pendiente = None
+        if tipo == 'ENSAYO_PID_INICIO':
+            modo_ab = (self.antibloqueo or {}).get('modo')
+            self.ab_resumen = dict(detecciones=0, liberaciones=0, fase={0: 'PID sin antibloqueo', 1: 'Observando'}.get(modo_ab, 'Seguimiento'))
+        if tipo == 'AB_OBS_DETECCION': self.ab_resumen['detecciones'] += 1
+        if tipo == 'AB_LIBERACION_INICIO': self.ab_resumen['liberaciones'] += 1
+        fases = {'AB_LIBERACION_INICIO': 'Liberando', 'AB_RETORNO_INICIO': 'Regreso limitado',
+                 'AB_RETORNO_FIN': 'PID con el mando', 'ENSAYO_CANCELADO': 'Cancelado'}
+        if tipo in fases: self.ab_resumen['fase'] = fases[tipo]
+        if tipo.startswith(('ENSAYO_PID_FIN_', 'FALLO_')) or tipo == 'PID_FIN_NO_CONFIRMADO':
+            self.ab_resumen['fase'] = 'Ensayo terminado'
+        if tipo in ('AB_OBS_CANDIDATO', 'AB_OBS_DETECCION', 'AB_OBS_DESCARTE', 'AB_OBS_FIN_EPISODIO',
+                    'AB_LIBERACION_INICIO', 'AB_RETORNO_INICIO', 'AB_RETORNO_FIN', 'AB_I_LIMITE'):
+            titulo, detalle = describir_ab(tipo, valor)
+            self.ab_resumen['ultimo'] = titulo + ' · ' + detalle
+
     def iniciar_ronda(self, opciones):
         with self.lock:
+            if self.ab_pendiente or self.ab_error:
+                raise ValueError('Confirma la configuración del antibloqueo antes de iniciar una ronda.')
             if self.ronda.activa or self.identificacion.activa:
                 raise ValueError('Ya hay una ronda en curso.')
             if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
@@ -149,7 +221,8 @@ class Banco:
             if not any(self.ganancias_pid.values()):
                 raise ValueError('Se necesitan ganancias PID activas para la ronda.')
             c = dict(self.ganancias_pid, perfil_rpm=self.perfil_inicio_rpm,
-                     curva=opciones.get('curva'), duracion_ms=opciones.get('duracion_ms'))
+                     curva=opciones.get('curva'), duracion_ms=opciones.get('duracion_ms'),
+                     antibloqueo=self.antibloqueo)
             if c['curva'] not in ('lineal', 'exponencial') or type(c['duracion_ms']) is not int or not 1000 <= c['duracion_ms'] <= 30000:
                 raise ValueError('Selecciona una curva física y una duración de 1 a 30 segundos.')
             self.ronda.iniciar(ahora().strftime('%Y%m%d_%H%M%S_%f'), c)
@@ -159,6 +232,8 @@ class Banco:
 
     def iniciar_identificacion(self, opciones):
         with self.lock:
+            if self.ab_pendiente or self.ab_error:
+                raise ValueError('Confirma la configuración del antibloqueo antes de iniciar una ronda.')
             if self.ronda.activa or self.identificacion.activa:
                 raise ValueError('Ya hay una ronda en curso.')
             if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
@@ -231,6 +306,7 @@ class Banco:
         with self.lock:
             self.recibido=time.monotonic()
             if tipo=='eventos':
+                self._evento_antibloqueo(fila)
                 if len(fila) >= 3 and fila[1] in ('PID_KP_X1000000','PID_KI_X1000000','PID_KD_X1000000'):
                     try:
                         valor = int(fila[2]) / 1000000
@@ -329,12 +405,18 @@ class Banco:
 
     def estado_actual(self):
         with self.lock:
+            if self.ab_pendiente and time.monotonic() - self.ab_pendiente['inicio'] > 5:
+                self.ab_pendiente = None
+                self.antibloqueo = None
+                self.ab_error = 'No llegó la confirmación del antibloqueo. Consulta la ESP32 y comprueba su versión de firmware.'
             edad=None if self.recibido is None else time.monotonic()-self.recibido
             return limpiar(dict(fuente=self.fuente,curva=self.curva,conexion=self.estado,error=self.error,
                 marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
                 ganancias_pid=self.ganancias_pid,confirmaciones_ganancias_pid=self.confirmaciones_ganancias_pid,
                 perfil_inicio_rpm=self.perfil_inicio_rpm,confirmacion_perfil=self.confirmacion_perfil,
                 periodo_pid_us=self.periodo_pid_us,confirmacion_periodo_pid=self.confirmacion_periodo_pid,
+                antibloqueo=self.antibloqueo,confirmacion_antibloqueo=self.confirmacion_antibloqueo,
+                ab_pendiente=self.ab_pendiente is not None,ab_error=self.ab_error,ab_resumen=self.ab_resumen,
                 resumen_ensayo=self.resumen_ensayo,ronda_periodos=self.ronda.estado(),
                 ronda_identificacion=self.identificacion.estado(),
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
@@ -379,6 +461,11 @@ class Banco:
                 self.confirmaciones_ganancias_pid={}
                 self.perfil_inicio_rpm=None
                 self.confirmacion_perfil=None
+                self.antibloqueo = self.confirmacion_antibloqueo = None
+                self._bloque_ab = Confirmacion()
+                self.ab_pendiente = None
+                self.ab_error = ''
+                self.ab_resumen = dict(detecciones=0, liberaciones=0, fase='Sin ensayo')
                 self.periodo_pid_us=None
                 self.confirmacion_periodo_pid=None
                 self.ensayo_error=None; self.resumen_ensayo=None
@@ -439,6 +526,7 @@ class Banco:
                                 self.identificacion.abortar('La ESP32 se reinició durante la ronda.')
                             # Abrir USB puede reiniciar la placa: consultar otra vez tras su arranque.
                             with self.lock:
+                                self._evento_antibloqueo(['-1', 'REINICIO', '1'])
                                 self.ganancias_pid = {}
                                 self.confirmaciones_ganancias_pid = {}
                                 self.perfil_inicio_rpm = None
@@ -448,6 +536,7 @@ class Banco:
                             self.enviar('ganancias')
                             self.enviar('perfil')
                             self.enviar('periodo_pid')
+                            self.enviar('antibloqueo')
                         if linea.startswith(('#ESTADO,','#READY','#HELP')): self.evento(linea)
                         registro.procesar(linea)
                     with self.lock:
@@ -470,7 +559,12 @@ class Banco:
                         self.evento('No se pudo confirmar el envío de cancelación de la ronda.')
                 puerto.close()
             if simulador: simulador.cerrar()
-            with self.lock: self.estado='DESCONECTADO'; self.simulador=None
+            with self.lock:
+                self.estado='DESCONECTADO'; self.simulador=None
+                self.antibloqueo = self.confirmacion_antibloqueo = None
+                self._bloque_ab = Confirmacion()
+                if self.ab_pendiente: self.ab_error = 'Se perdió la conexión antes de confirmar el antibloqueo.'
+                self.ab_pendiente = None
             self.evento('Captura cerrada. No se envio cancelacion al dispositivo')
 
     def enviar(self,comando):
@@ -481,8 +575,15 @@ class Banco:
                     self.ronda.abortar('Ronda cancelada por el operador.')
                     self.identificacion.abortar('Ronda cancelada por el operador.')
                     return
-                if comando not in ('estado', 'ganancias', 'perfil', 'periodo_pid', '?', 'v'):
+                if comando not in ('estado', 'ganancias', 'perfil', 'periodo_pid', 'antibloqueo', '?', 'v'):
                     raise ValueError('Hay una ronda en curso. Cancélala antes de modificar el ensayo.')
+            if isinstance(comando, str) and (comando == 'antibloqueo' or comando.startswith('ab_')):
+                if self.fuente != 'ESP32':
+                    raise ValueError('El antibloqueo configurable requiere la ESP32. No se aplica a la simulación.')
+                if comando.startswith('ab_') and (self.ab_pendiente or self.ultimo.get('modo') in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID')):
+                    raise ValueError('Espera la confirmación y configura el antibloqueo entre ensayos.')
+            if comando in ('pid', 'auto_pid', 'auto_preparar', 'preparar') and (self.ab_pendiente or self.ab_error):
+                raise ValueError('Confirma la configuración del antibloqueo antes de iniciar el ensayo.')
             if isinstance(comando,str) and comando.startswith('curva_'):
                 validar_comando(comando)
                 if self.fuente=='ESP32' and comando not in ('curva_lineal','curva_exponencial'):

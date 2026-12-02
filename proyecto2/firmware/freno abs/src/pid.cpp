@@ -8,7 +8,8 @@ float limitar(float valor) { return valor < 0 ? 0 : (valor > 1 ? 1 : valor); }
 Controlador::Controlador() { reiniciar(); }
 
 void Controlador::invalidar(Estado estado) {
-  integral_ = derivadaFiltrada_ = ultimaRpm_ = 0;
+  integral_ = derivadaFiltrada_ = ultimaRpm_ = ultimaBase_ = 0;
+  ultimoAnticipado_ = integralExterna_ = false;
   temporizado_ = hayMuestra_ = false;
   resultado_ = {NAN,NAN,NAN,NAN,NAN,NAN,0,omitidos_,false,false,estado};
 }
@@ -25,6 +26,22 @@ bool Controlador::precargarIntegral(float accion) {
   // Solo antes del primer calculo. No reajustar la memoria durante el ensayo.
   if (!configurado_ || temporizado_ || !isfinite(accion) || accion < 0 || accion > 1) return false;
   integral_ = accion;
+  return true;
+}
+bool Controlador::seguirAccion(float accion) {
+  if (!configurado_ || !resultado_.disponible || resultado_.estado != Estado::Valido ||
+      !isfinite(accion) || accion < 0 || accion > 1) return false;
+  const float objetivo = accion - ultimaBase_ - resultado_.p - resultado_.d;
+  if (!isfinite(objetivo)) return false;
+  // La correccion externa puede necesitar I negativa incluso sin anticipacion.
+  // Conservar ese rango al volver al control evita borrar la compensacion de golpe.
+  integral_ = objetivo < -1 ? -1 : (objetivo > 1 ? 1 : objetivo);
+  integralExterna_ = true;
+  resultado_.i = integral_;
+  resultado_.solicitada = ultimaBase_ + resultado_.p + integral_ + resultado_.d;
+  const bool liberar = !ultimoAnticipado_ && resultado_.error < 0;
+  resultado_.limitada = liberar ? 0 : limitar(resultado_.solicitada);
+  resultado_.liberacion = ultimoAnticipado_ ? resultado_.limitada == 0 : liberar;
   return true;
 }
 const Resultado &Controlador::leer() const { return resultado_; }
@@ -80,7 +97,7 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora,
   }
 
   // Con base anticipada I corrige en ambos sentidos respecto a esa base.
-  const float integralAcotada = anticipado
+  const float integralAcotada = (anticipado || integralExterna_)
       ? (candidata < -1 ? -1 : (candidata > 1 ? 1 : candidata)) : limitar(candidata);
   // La anticipacion reduce la suma de forma continua al cruzar la referencia.
   // Sin base se conserva la liberacion completa bajo referencia.
@@ -101,6 +118,8 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora,
   resultado_ = {error,terminoP,integral_,terminoD,solicitada,
                 limitada,dtUs,omitidos_,
                 true,anticipado ? limitada == 0 : liberar,Estado::Valido};
+  ultimaBase_ = accionBase;
+  ultimoAnticipado_ = anticipado;
   ultimoCalculoUs_ = ahora;
   ultimaMuestraUs_ = m.instanteUs;
   ultimaRpm_ = m.rpm;

@@ -302,7 +302,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.ganancias_pid['kp'].setValue(.02)
         ventana.conectar()
         self.esperar(lambda: not ventana._trabajos)
-        self.assertEqual(banco.ordenes, ['ganancias', 'perfil', 'periodo_pid'])
+        self.assertEqual(banco.ordenes, ['ganancias', 'perfil', 'periodo_pid', 'antibloqueo'])
         self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
 
     def test_ganancias_parser_estado_y_csv(self):
@@ -335,6 +335,11 @@ class PruebasEscritorio(unittest.TestCase):
                 self.partes = [b'#READY: firmware de prueba\n']
             def write(self, datos):
                 self.ordenes.append(datos)
+                if datos == b'antibloqueo\n':
+                    from antibloqueo_panel import CAMPOS
+                    lineas = ['#EVENT,-1,AB_CFG_INICIO,1']
+                    lineas += [f'#EVENT,-1,AB_CFG_{k.upper()},{v[2]}' for k, v in CAMPOS.items()]
+                    self.partes.append(('\n'.join(lineas) + '\n#EVENT,-1,AB_CFG_FIN,1\n').encode())
                 if datos == b'periodo_pid\n':
                     self.partes.append(b'#EVENT,-1,PID_PERIODO_US,50000\n')
                 if datos == b'perfil\n':
@@ -358,12 +363,16 @@ class PruebasEscritorio(unittest.TestCase):
                 self.esperar(lambda: banco.estado_actual()['ganancias_pid'].get('kd') == .0005)
                 self.esperar(lambda: banco.estado_actual()['perfil_inicio_rpm'] == 1100)
                 self.esperar(lambda: banco.estado_actual()['periodo_pid_us'] == 50000)
-                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n', b'periodo_pid\n'])
+                self.esperar(lambda: banco.estado_actual()['antibloqueo'] is not None)
+                self.assertEqual(banco.estado_actual()['antibloqueo']['modo'], 1)
+                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n', b'periodo_pid\n', b'antibloqueo\n'])
                 # Los valores provienen de los eventos de la placa y se guardan en la captura.
                 banco.desconectar()
                 archivo = Path(banco.carpeta) / 'eventos_1.csv'
                 self.assertIn('PID_KD_X1000000,500', archivo.read_text())
                 self.assertIn('PID_PERIODO_US,50000', archivo.read_text())
+                self.assertIn('AB_CFG_MODO,1', archivo.read_text())
+                self.assertIsNone(banco.estado_actual()['antibloqueo'])
                 # Al volver a conectar no conservar confirmaciones de la sesion anterior.
                 puerto.partes.clear()
                 with patch.dict(sys.modules, {'serial': falso}):

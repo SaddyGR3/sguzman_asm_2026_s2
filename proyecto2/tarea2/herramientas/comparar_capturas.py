@@ -8,6 +8,8 @@ import json
 import math
 from pathlib import Path
 
+AB_CONFIGURACION = tuple('AB_CFG_' + k for k in ('MODO', 'VENTANA', 'TOLERANCIA', 'CONFIRMACION', 'HUECO', 'EXCESO', 'MINIMA', 'LIBERACION', 'AUMENTO'))
+
 CONFIGURACION = (
     'PID_PERIODO_US', 'PID_KP_X1000000', 'PID_KI_X1000000', 'PID_KD_X1000000',
     'REFERENCIA_TIPO', 'REFERENCIA_FORMA_X1000', 'ENSAYO_DURACION_MS', 'RPM_INICIAL_X100',
@@ -15,7 +17,7 @@ CONFIGURACION = (
     'PID_ANGULO_MINIMO', 'PID_ANGULO_LIBERADO', 'PID_ANTICIPACION',
     'PID_MODELO_ANTICIPACION', 'PID_PRECARGA_X1000000', 'PID_BASE_INICIAL_X1000000',
     'PERFIL_INICIO_RPM',
-)
+) + AB_CONFIGURACION
 RESUMEN = ('PID_CALCULOS', 'PID_DT_MIN_US', 'PID_DT_MAX_US', 'PID_CALCULO_MAX_US', 'PID_OMITIDOS')
 
 
@@ -220,6 +222,13 @@ def comparar(a, b):
         avisos.append('Cambian otras condiciones · ' + ', '.join(nombres[k] for k in distintos) + '.')
     if any(k not in e.configuracion for e in (a, b) for k in claves):
         avisos.append('Hay condiciones sin registrar. Revisa manualmente que el montaje y la configuración sean equivalentes.')
+    if any(k in e.configuracion for e in (a, b) for k in AB_CONFIGURACION):
+        diferentes_ab = [k for k in AB_CONFIGURACION if k in a.configuracion and k in b.configuracion
+                         and a.configuracion[k] != b.configuracion[k]]
+        if diferentes_ab:
+            avisos.append('Cambian ajustes del antibloqueo · ' + ', '.join(k[7:].lower() for k in diferentes_ab) + '.')
+        if any(k not in e.configuracion for e in (a, b) for k in AB_CONFIGURACION):
+            avisos.append('La configuración del antibloqueo no está completa en ambas capturas.')
     rpm = [e.configuracion.get('RPM_INICIAL_X100', math.nan) / 100 for e in (a, b)]
     if all(math.isfinite(x) for x in rpm) and abs(rpm[0] - rpm[1]) > max(5, .01 * max(rpm)):
         avisos.append('Las velocidades iniciales difieren más de un 1 % o 5 RPM.')

@@ -35,6 +35,9 @@ class Controlador {
   // Pausa sin integrar datos falsos ni perder la integral aprendida.
   void suspenderMedicion();
   bool precargarIntegral(float accion);
+  // Ajusta I a la orden aplicada usando P, D y base del ultimo calculo valido.
+  // Devuelve validez de la operacion. Los limites pueden impedir coincidencia exacta.
+  bool seguirAccion(float accion);
   bool actualizar(float referenciaRpm, const Muestra &muestra, uint32_t ahoraUs,
                   float accionBase = 0, bool anticipado = false);
   const Resultado &leer() const;
@@ -45,5 +48,7 @@ class Controlador {
   bool configurado_ = false, temporizado_ = false, hayMuestra_ = false;
   uint32_t ultimoCalculoUs_ = 0, ultimaMuestraUs_ = 0, omitidos_ = 0;
   float ultimaRpm_ = 0, derivadaFiltrada_ = 0, integral_ = 0;
+  float ultimaBase_ = 0;
+  bool ultimoAnticipado_ = false, integralExterna_ = false;
 };
 }

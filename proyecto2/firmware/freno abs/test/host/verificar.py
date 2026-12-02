@@ -21,6 +21,62 @@ parser.add_argument("--capturador", type=Path, default=proyecto.parents[1] / "ta
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
     trabajo = Path(temporal)
+    prueba_ab = trabajo / "antibloqueo_observador"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(proyecto / "include"), str(proyecto / "src/antibloqueo_observador.cpp"),
+        str(pruebas / "antibloqueo_observador_test.cpp"), "-o", str(prueba_ab)], check=True)
+    subprocess.run([str(prueba_ab)], check=True)
+    prueba_intervencion = trabajo / "intervencion"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(proyecto / "include"), str(pruebas / "antibloqueo_intervencion_test.cpp"),
+        "-o", str(prueba_intervencion)], check=True)
+    subprocess.run([str(prueba_intervencion)], check=True)
+    prueba_seguimiento = trabajo / "pid_seguimiento"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(proyecto / "include"), str(proyecto / "src/pid.cpp"),
+        str(pruebas / "pid_seguimiento_test.cpp"), "-o", str(prueba_seguimiento)], check=True)
+    subprocess.run([str(prueba_seguimiento)], check=True)
+    prueba_config_ab = trabajo / "ab_config"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(proyecto / "include"),
+        *map(str, sorted((proyecto / "src").glob("*.cpp"))),
+        str(pruebas / "antibloqueo_config_test.cpp"), "-o", str(prueba_config_ab)], check=True)
+    subprocess.run([str(prueba_config_ab)], check=True)
+    huellas_ab = {}
+    salidas_ab = {}
+    for habilitado in (False, True):
+        ab = trabajo / ("observador_" + str(habilitado))
+        shutil.copytree(proyecto / "include", ab / "include")
+        conf_ab = ab / "include/configuracion.h"
+        conf_ab.write_text(conf_ab.read_text().replace("antibloqueoObservadorHabilitado = true",
+            "antibloqueoObservadorHabilitado = " + str(habilitado).lower()))
+        ejecutable_ab = ab / "prueba"
+        subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+            "-I", str(pruebas), "-I", str(ab / "include"),
+            *map(str, sorted((proyecto / "src").glob("*.cpp"))),
+            str(pruebas / "antibloqueo_integracion_test.cpp"), "-o", str(ejecutable_ab)], check=True)
+        for periodo in (20, 50):
+            huellas_ab[habilitado, periodo] = subprocess.check_output([str(ejecutable_ab), str(periodo)], text=True)
+        if habilitado:
+            for periodo in (20, 50):
+                salidas_ab[periodo] = subprocess.check_output([str(ejecutable_ab), str(periodo), "telemetria"], text=True)
+    activa = trabajo / "actuacion_ab"
+    shutil.copytree(proyecto / "include", activa / "include")
+    conf_activa = activa / "include/configuracion.h"
+    conf_activa.write_text(conf_activa.read_text().replace("antibloqueoActuacionHabilitada = false",
+        "antibloqueoActuacionHabilitada = true"))
+    ejecutable_activa = activa / "prueba"
+    subprocess.run(["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(activa / "include"),
+        *map(str, sorted((proyecto / "src").glob("*.cpp"))),
+        str(pruebas / "antibloqueo_integracion_test.cpp"), "-o", str(ejecutable_activa)], check=True)
+    for periodo in (20, 50):
+        subprocess.run([str(ejecutable_activa), str(periodo)], check=True)
+        subprocess.run([str(ejecutable_activa), str(periodo), "cancelar_liberacion"], check=True)
+    print("Liberacion real del servo simulado y retorno sin fallo temporal a 20 y 50 ms.")
+    for periodo in (20, 50):
+        assert huellas_ab[False, periodo] == huellas_ab[True, periodo], "El observador altera el PID o el servo"
+    print("Observador registra la caida con PID y servo identicos, a 20 y 50 ms.")
     for variante in ("deshabilitado", "HIGH", "LOW"):
         copia = trabajo / variante
         shutil.copytree(proyecto / "include", copia / "include")
@@ -131,7 +187,7 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
         "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
         "-I", str(pruebas), "-I", str(proyecto / "include"),
         *[str(proyecto / "src" / (nombre + ".cpp")) for nombre in
-          ("ensayos", "control_pid", "pid", "referencia", "anticipacion", "freno", "motor")],
+          ("ensayos", "control_pid", "antibloqueo_observador", "pid", "referencia", "anticipacion", "freno", "motor")],
         str(pruebas / "pid_ruido_test.cpp"), "-o", str(prueba_ruido),
     ], check=True)
     for caso in ("rechazo", "parada", "parada_sin_senal"):
@@ -237,6 +293,18 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
     spec = importlib.util.spec_from_file_location("capturador_prueba", args.capturador)
     capturador = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(capturador)
+    for periodo, salida_ab in salidas_ab.items():
+        datos_ab, eventos_ab, diagnostico_ab = io.StringIO(), io.StringIO(), io.StringIO()
+        registro_ab = capturador.Registro(datos_ab, eventos_ab, diagnostico_ab, silencioso=True)
+        for linea in salida_ab.splitlines():
+            registro_ab.procesar(linea)
+        filas_ab = list(csv.DictReader(io.StringIO(eventos_ab.getvalue())))
+        detecciones = [f for f in filas_ab if f["tipo"] == "AB_OBS_DETECCION"]
+        assert detecciones and all(int(f["valor"]) >= 5000 for f in detecciones)
+        for nombre in ("AB_OBS_INTERVALO_US", "AB_OBS_EDAD_US", "AB_OBS_CONFIRMADO_US",
+                       "AB_OBS_ACCION_PREVIA_X1000", "AB_OBS_REF_ACTUAL_X100"):
+            assert any(f["tipo"] == nombre for f in filas_ab), (periodo, nombre)
+    print("Eventos del observador guardados en CSV por el capturador, a 20 y 50 ms.")
     datos, eventos, diagnostico = io.StringIO(), io.StringIO(), io.StringIO()
     registro = capturador.Registro(datos, eventos, diagnostico)
     salida = subprocess.check_output([str(ejecutable), "telemetria"], text=True)

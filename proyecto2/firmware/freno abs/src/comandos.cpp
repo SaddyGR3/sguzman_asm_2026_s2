@@ -36,6 +36,7 @@ bool leerEntero(const char *texto, int &valor) {
 void procesarComando(const char *comando) {
   // Cancelar y consultar siguen disponibles mientras el ensayo gobierna actuadores.
   if (strcmp(comando, "cancelar") == 0) {
+    ControlPID::descartarAntibloqueo();
     Ensayos::cancelar();
     return;
   }
@@ -50,6 +51,21 @@ void procesarComando(const char *comando) {
   if (strcmp(comando, "perfil_1300") == 0 || strcmp(comando, "perfil_1100") == 0) {
     Ensayos::configurarPerfil(strcmp(comando, "perfil_1100") == 0
         ? PerfilVelocidad::DiscoActual : PerfilVelocidad::RapidoAnterior);
+    return;
+  }
+  if (strcmp(comando, "antibloqueo") == 0) { ControlPID::informarAntibloqueo(); return; }
+  if (strcmp(comando, "ab_editar") == 0) { ControlPID::editarAntibloqueo(); return; }
+  if (strcmp(comando, "ab_aplicar") == 0) { ControlPID::aplicarAntibloqueo(); return; }
+  if (strcmp(comando, "ab_descartar") == 0) { ControlPID::descartarAntibloqueo(); return; }
+  if (strncmp(comando, "ab_", 3) == 0) {
+    char campo[16];
+    size_t n = 0;
+    while (n < sizeof(campo) - 1 && comando[3+n] >= 'a' && comando[3+n] <= 'z') {
+      campo[n] = comando[3+n]; ++n;
+    }
+    campo[n] = '\0';
+    int valor;
+    ControlPID::cambiarAntibloqueo(campo, leerEntero(comando+3+n, valor) ? valor : -32768);
     return;
   }
   if (strcmp(comando, "periodo_pid") == 0) {

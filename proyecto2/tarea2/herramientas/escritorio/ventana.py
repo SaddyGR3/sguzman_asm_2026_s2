@@ -21,6 +21,8 @@ from panel_frenado import Banco, RAIZ, seleccionar_puertos_usb
 from .graficas import AZUL, NARANJA, VERDE, Grafica, numero
 from .comparacion import VentanaComparacion
 from .identificacion import VentanaIdentificacion
+from .antibloqueo import VentanaAntibloqueo
+from antibloqueo_panel import CAMPOS as CAMPOS_AB, ETIQUETAS as ETIQUETAS_AB, MODOS as MODOS_AB, validar as validar_ab
 from comparar_capturas import cargar_captura, comparar
 
 ACTIVOS = {'PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'}
@@ -92,6 +94,9 @@ class VentanaBanco(QMainWindow):
         self._perfil_editado = False
         self._confirmacion_periodo_vista = None
         self._periodo_editado = False
+        self._ab_editado = False
+        self._ab_confirmacion_vista = None
+        self.visor_ab = None
         self.comparador = None
         self._ronda_resultado_visto = None
         self._puertos = None
@@ -328,6 +333,45 @@ class VentanaBanco(QMainWindow):
         caja_pid.addWidget(self.estado_envio_ganancias_pid)
         for campo in self.ganancias_pid.values():
             campo.valueChanged.connect(self._marcar_ganancias_pid)
+
+        _, caja_ab = self._grupo('Antibloqueo', controles)
+        self.ab_modo = QComboBox()
+        for valor, nombre in MODOS_AB.items(): self.ab_modo.addItem(nombre, valor)
+        self.ab_modo.setCurrentIndex(1)
+        caja_ab.addWidget(self.ab_modo)
+        caja_ab.addWidget(self._ayuda('Actuar libera completamente el freno durante el tiempo elegido. Valores pendientes de prueba física.'))
+        self.ab_ajustes = QWidget()
+        rejilla_ab = QGridLayout(self.ab_ajustes)
+        rejilla_ab.setContentsMargins(0, 0, 0, 0)
+        self.ab_campos = {}
+        for i, (clave, (menor, mayor, inicial)) in enumerate(CAMPOS_AB.items()):
+            if clave == 'modo': continue
+            campo = QDoubleSpinBox() if clave == 'aumento' else QSpinBox()
+            escala = 1000 if clave == 'aumento' else 1
+            if clave == 'aumento': campo.setDecimals(3); campo.setSingleStep(.1)
+            campo.setRange(menor / escala, mayor / escala) if clave == 'aumento' else campo.setRange(menor, mayor)
+            campo.setValue(inicial / escala if clave == 'aumento' else inicial)
+            self.ab_campos[clave] = campo
+            etiqueta = QLabel(ETIQUETAS_AB[clave])
+            etiqueta.setWordWrap(True)
+            campo.setMaximumWidth(92)
+            rejilla_ab.addWidget(etiqueta, i - 1, 0)
+            rejilla_ab.addWidget(campo, i - 1, 1)
+            campo.valueChanged.connect(self._editar_ab)
+        rejilla_ab.setColumnStretch(0, 1)
+        self.ab_ajustes.setVisible(False)
+        self.boton_ajustes_ab = self._boton('Mostrar ajustes', self.alternar_ajustes_ab)
+        caja_ab.addWidget(self.boton_ajustes_ab)
+        caja_ab.addWidget(self.ab_ajustes)
+        self.ab_modo.currentIndexChanged.connect(self._editar_ab)
+        self.boton_enviar_ab = self._boton('Enviar configuración', self.enviar_antibloqueo)
+        self.boton_consultar_ab = self._boton('Consultar ESP32', self.consultar_antibloqueo)
+        caja_ab.addWidget(self.boton_enviar_ab); caja_ab.addWidget(self.boton_consultar_ab)
+        self.estado_ab = self._ayuda('ESP32 · sin confirmar')
+        self.resumen_ab = self._ayuda('Sin ensayo')
+        caja_ab.addWidget(self.estado_ab); caja_ab.addWidget(self.resumen_ab)
+        self.boton_revisar_ab = self._boton('Revisar captura de antibloqueo', self.revisar_antibloqueo)
+        caja_ab.addWidget(self.boton_revisar_ab)
 
         _, caja = self._grupo('Control manual y calibración', controles)
         fila = QHBoxLayout()
@@ -590,6 +634,7 @@ class VentanaBanco(QMainWindow):
                 self.enviar('ganancias')
                 self.enviar('perfil')
                 self.enviar('periodo_pid')
+                self.enviar('antibloqueo')
             self.mensaje('Fuente conectada. Captura automática activa.')
             self.actualizar()
 
@@ -635,6 +680,67 @@ class VentanaBanco(QMainWindow):
             texto = 'Ganancias confirmadas.'
         self.estado_envio_ganancias_pid.setText(texto)
         self.estado_envio_ganancias_pid.setStyleSheet('color: #a65d00; font-weight: 600;' if pendientes else '')
+
+    def alternar_ajustes_ab(self):
+        visible = not self.ab_ajustes.isVisible()
+        self.ab_ajustes.setVisible(visible)
+        self.boton_ajustes_ab.setText('Ocultar ajustes' if visible else 'Mostrar ajustes')
+
+    def _valores_ab(self):
+        return validar_ab(dict(modo=self.ab_modo.currentData(), **{
+            k: round(c.value() * (1000 if k == 'aumento' else 1)) for k, c in self.ab_campos.items()}))
+
+    def _editar_ab(self):
+        self._ab_editado = True
+
+    def consultar_antibloqueo(self):
+        self._ab_editado = False
+        self.enviar('antibloqueo')
+
+    def enviar_antibloqueo(self):
+        try:
+            self.banco.configurar_antibloqueo(self._valores_ab())
+            self.mensaje('Configuración enviada · espera la confirmación de la ESP32.')
+        except (ValueError, RuntimeError) as exc:
+            self.mensaje(str(exc), error=True)
+
+    def _actualizar_antibloqueo(self, estado):
+        ajustes = estado.get('antibloqueo')
+        revision = estado.get('confirmacion_antibloqueo')
+        if ajustes and revision != self._ab_confirmacion_vista:
+            self._ab_confirmacion_vista = revision
+            if not self._ab_editado:
+                self.ab_modo.blockSignals(True)
+                self.ab_modo.setCurrentIndex(self.ab_modo.findData(ajustes['modo']))
+                self.ab_modo.blockSignals(False)
+                for k, campo in self.ab_campos.items():
+                    campo.blockSignals(True); campo.setValue(ajustes[k] / 1000 if k == 'aumento' else ajustes[k]); campo.blockSignals(False)
+        try:
+            diferentes = self._valores_ab() != ajustes
+        except ValueError:
+            diferentes = True
+        if ajustes and not diferentes and not estado.get('ab_pendiente'): self._ab_editado = False
+        texto = 'ESP32 · ' + (MODOS_AB.get(ajustes['modo'], 'sin confirmar') if ajustes else 'sin confirmar · requiere firmware compatible')
+        if estado.get('ab_pendiente'): texto += '\nEsperando confirmación completa…'
+        elif estado.get('ab_error'): texto += '\n' + estado['ab_error']
+        elif diferentes and self._ab_editado: texto += '\nCambios sin confirmar · pulsa Enviar configuración.'
+        self.estado_ab.setText(texto)
+        r = estado.get('ab_resumen', {})
+        self.resumen_ab.setText(f"{r.get('fase', 'Sin ensayo')} · detecciones {r.get('detecciones', 0)} · liberaciones {r.get('liberaciones', 0)}" +
+            ('\n' + r['ultimo'] if r.get('ultimo') else ''))
+
+    def revisar_antibloqueo(self):
+        self.visor_ab = VentanaAntibloqueo(self.banco.estado_actual().get('carpeta', ''))
+        self.visor_ab.setStyleSheet(self.styleSheet())
+        self.visor_ab.show()
+
+    def _ab_sin_confirmar(self, estado):
+        if estado.get('ab_pendiente') or estado.get('ab_error'):
+            return True
+        try:
+            return self._ab_editado and self._valores_ab() != estado.get('antibloqueo')
+        except ValueError:
+            return True
 
     def enviar_ganancias_pid(self):
         estado = self.banco.estado_actual()
@@ -715,6 +821,9 @@ class VentanaBanco(QMainWindow):
 
     def iniciar_ronda(self):
         estado = self.banco.estado_actual()
+        if self._ab_sin_confirmar(estado):
+            self.mensaje('Envía y confirma el antibloqueo antes de iniciar la ronda.', error=True)
+            return
         ganancias = estado.get('ganancias_pid', {})
         if any(k not in ganancias or round(c.value() * 1000000) != round(ganancias[k] * 1000000)
                for k, c in self.ganancias_pid.items()):
@@ -805,6 +914,9 @@ class VentanaBanco(QMainWindow):
     def iniciar_ciclo(self, comando):
         estado = self.banco.estado_actual()
         modo = estado.get('ultimo', {}).get('modo')
+        if estado.get('fuente') == 'ESP32' and self._ab_sin_confirmar(estado):
+            self.mensaje('Envía y confirma el antibloqueo antes de iniciar.', error=True)
+            return
         if comando == 'auto_pid' and estado.get('fuente') == 'ESP32':
             seleccionada = self.curva.currentData()
             if modo in ACTIVOS:
@@ -848,6 +960,11 @@ class VentanaBanco(QMainWindow):
         for campo in self.ganancias_pid.values():
             campo.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_ganancias_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
+        disponible_ab = conectado and real and not en_ensayo and not ocupado and not estado.get('ab_pendiente')
+        self.ab_modo.setEnabled(disponible_ab)
+        self.ab_ajustes.setEnabled(disponible_ab)
+        self.boton_enviar_ab.setEnabled(disponible_ab)
+        self.boton_consultar_ab.setEnabled(conectado and real and not ocupado)
         self.periodo_pid.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_periodo_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.perfil.setEnabled(real and not en_ensayo and not ocupado)
@@ -884,6 +1001,7 @@ class VentanaBanco(QMainWindow):
         self._actualizar_ganancias_pid(estado)
         self._actualizar_perfil(estado)
         self._actualizar_periodo_pid(estado)
+        self._actualizar_antibloqueo(estado)
         self._actualizar_ronda(estado)
         if hasattr(self, 'identificacion'):
             self.identificacion.actualizar_ronda(estado)

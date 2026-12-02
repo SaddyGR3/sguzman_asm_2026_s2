@@ -192,3 +192,22 @@ La reapertura comprueba la versión, la huella del resultado y su coherencia con
 Puedes compartir toda la carpeta para consultar el resumen, los CSV y las imágenes sin ejecutar la aplicación. También puedes compartir solo modelo.json para abrirlo en otra instalación de la aplicación. Los datos incluidos son los conservados después de la revisión, no una copia de todos los archivos seriales originales. Para ampliar el análisis a muestras descartadas hay que conservar también las capturas originales.
 
 Abrir un resultado guardado no inicia corridas ni cambia parámetros de la ESP32. La primera versión completa cubre la lectura, ajuste, ronda de adquisición, comprobación reservada y guardado. La validación del montaje actual sigue pendiente de ensayos físicos.
+
+
+## Controles del antibloqueo
+
+Se necesita cargar una vez el firmware que incluye el paso 5. Después se pueden cambiar los ajustes desde la aplicación de escritorio, sin recompilar para cada prueba.
+
+1. Conectar la ESP32 y abrir el grupo **Antibloqueo**. Esperar a que aparezca el modo confirmado por la placa.
+2. Elegir **Desactivado**, **Solo observar** o **Actuar**. Desactivado conserva el PID habitual. Solo observar registra detecciones. Actuar permite una liberación por ensayo y coordina el regreso al PID.
+3. Pulsar **Mostrar ajustes** para revisar observación, tolerancia temporal, confirmación, hueco máximo, exceso de caída, velocidad previa mínima, liberación y aumento al regresar. Los tiempos están en milisegundos y las velocidades en RPM. El aumento usa acción normalizada por segundo.
+4. Pulsar **Enviar configuración** y esperar la confirmación completa. Se aplica el conjunto de valores, no una mezcla parcial. Si falta respuesta, se rechaza la configuración o la placa se reinicia, la aplicación no considera confirmado el envío.
+5. Iniciar el ensayo con la configuración confirmada. No se pueden cambiar los valores durante preparación, frenado o una ronda automática. **Consultar ESP32** vuelve a leer los valores vigentes.
+
+Los 200 ms de liberación completa y el aumento de una unidad por segundo permanecen como valores provisionales. Que la aplicación permita seleccionarlos no constituye validación física. Se conserva el modo Solo observar al arrancar la placa. Los cambios viven en RAM y se pierden al reiniciar la ESP32. Conectar o consultar no activa por sí solo el modo Actuar.
+
+Durante el ensayo se muestran la fase, las detecciones y las liberaciones por separado. Una detección en Solo observar no suma una liberación. La captura serial y los CSV existentes conservan la configuración y los eventos.
+
+**Revisar captura de antibloqueo** abre una tabla con tiempo, significado, valor y código original. Puede consultar la captura actual o una carpeta guardada. **Actualizar lectura** vuelve a leer los archivos, sin enviar órdenes. Los reinicios, archivos y comienzos de ensayo se conservan para no presentar relojes diferentes como un único ensayo. Una captura antigua sin eventos del antibloqueo se identifica como tal, sin asumir que la función estuviera desactivada.
+
+La comparación de periodos conserva los ajustes confirmados en su registro de ronda. Al comparar capturas se avisa si cambian los valores del antibloqueo o si solo una captura los registra. La simulación de planta existente no implementa estos controles y no se presenta como validación del antibloqueo físico.
