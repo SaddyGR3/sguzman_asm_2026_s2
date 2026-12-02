@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from panel_frenado import Banco, RAIZ, seleccionar_puertos_usb
 from .graficas import AZUL, NARANJA, VERDE, Grafica, numero
 from .comparacion import VentanaComparacion
+from .identificacion import VentanaIdentificacion
 from comparar_capturas import cargar_captura, comparar
 
 ACTIVOS = {'PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'}
@@ -367,6 +368,8 @@ class VentanaBanco(QMainWindow):
         caja.addWidget(self.boton_carpeta)
         self.boton_comparar = self._boton('Comparar capturas PID', self.abrir_comparador)
         caja.addWidget(self.boton_comparar)
+        self.boton_identificacion = self._boton('Identificación · revisar capturas', self.abrir_identificacion)
+        caja.addWidget(self.boton_identificacion)
         controles.addStretch()
 
         scroll = QScrollArea()
@@ -778,6 +781,15 @@ class VentanaBanco(QMainWindow):
 
         self._ejecutar('resultado_ronda', leer, mostrar)
 
+    def abrir_identificacion(self):
+        if not hasattr(self, 'identificacion'):
+            self.identificacion = VentanaIdentificacion(self,
+                self.banco.salida if hasattr(self.banco, 'salida') else RAIZ.parent / 'capturas')
+        self.identificacion.actualizar_ronda(self.banco.estado_actual())
+        self.identificacion.show()
+        self.identificacion.raise_()
+        self.identificacion.activateWindow()
+
     def abrir_comparador(self):
         if self.comparador is None:
             self.comparador = VentanaComparacion(self, self.banco.salida if hasattr(self.banco, 'salida') else RAIZ.parent / 'capturas')
@@ -822,7 +834,8 @@ class VentanaBanco(QMainWindow):
         conectado = bool(estado.get('activo'))
         ocupado = self._ocupado() or self._espera_cancelacion is not None
         real = (estado.get('fuente') if conectado else self.fuente.currentData()) == 'ESP32'
-        ronda_activa = estado.get('ronda_periodos', {}).get('activa', False)
+        ronda_activa = (estado.get('ronda_periodos', {}).get('activa', False)
+                        or estado.get('ronda_identificacion', {}).get('activa', False))
         en_ensayo = conectado and (estado.get('ultimo', {}).get('modo') in ACTIVOS or ronda_activa)
         self.fuente.setEnabled(not conectado and not ocupado)
         self.campos_sim.setEnabled(not conectado and not ocupado)
@@ -872,6 +885,10 @@ class VentanaBanco(QMainWindow):
         self._actualizar_perfil(estado)
         self._actualizar_periodo_pid(estado)
         self._actualizar_ronda(estado)
+        if hasattr(self, 'identificacion'):
+            self.identificacion.actualizar_ronda(estado)
+        if estado.get('ronda_identificacion', {}).get('activa'):
+            self.estado_ronda.setText('Ronda de identificación activa · consulta su ventana o pulsa Cancelar.')
         edad = estado.get('edad_diag_s')
         calidad = 'esperando diagnóstico' if edad is None else 'diagnóstico hace ' + numero(edad, 1) + ' s'
         if estado.get('activo') and (edad is None or edad > 1):
@@ -979,7 +996,8 @@ class VentanaBanco(QMainWindow):
         estado = self.banco.estado_actual()
         d = estado.get('ultimo', {})
         activo = (d.get('modo') in ACTIVOS or d.get('motor_encendido') == 1
-                  or estado.get('ronda_periodos', {}).get('activa', False))
+                  or estado.get('ronda_periodos', {}).get('activa', False)
+                  or estado.get('ronda_identificacion', {}).get('activa', False))
         if not estado.get('activo') and estado.get('fuente') == 'ESP32' and activo:
             if not self.confirmar_sin_conexion(cerrar):
                 return

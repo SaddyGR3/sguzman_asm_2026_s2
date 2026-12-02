@@ -12,7 +12,7 @@ python3 '/home/saddygr/Documentos/GitHub/sguzman_asm_2026_s2/proyecto2/tarea2/he
 
 Si estás dentro de herramientas, basta con `python3 banco_frenado.py`. El archivo también tiene permiso de ejecución para usar `./banco_frenado.py`.
 
-El arranque comprueba PySide6 y pyserial. Si el Python elegido no los tiene, utiliza el entorno `.venv` de esta carpeta. Si todavía no existe un entorno preparado, lo crea e instala `requirements-escritorio.txt`. La primera instalación puede necesitar internet y permisos de escritura en herramientas. No instala paquetes globales. No hace falta activar el entorno a mano.
+El arranque comprueba PySide6, pyserial y Matplotlib. Si el Python elegido no los tiene, utiliza el entorno `.venv` de esta carpeta. Si todavía no existe un entorno preparado, lo crea e instala `requirements-escritorio.txt`. La primera instalación puede necesitar internet y permisos de escritura en herramientas. No instala paquetes globales. No hace falta activar el entorno a mano.
 
 En GNOME, si el esquema local de `xsettings` carece de la clave `antialiasing`, el lanzador aparta el complemento de tema GTK incompatible de Qt durante esta ejecución. Conserva los complementos necesarios para abrir la ventana y no modifica la configuración del sistema.
 
@@ -95,3 +95,100 @@ Durante la ronda se bloquean órdenes que cambien el ensayo. Cancelar y liberar 
 La captura continúa en una sola carpeta. Los dos ensayos conservan sus números y tiempos de inicio. ronda_periodos_*.json identifica la pareja, sus condiciones, el criterio de continuación y el estado final. comparacion_ronda_*.json guarda las métricas y avisos obtenidos al completar la ronda. Ver resultados de ronda permite abrirlos de nuevo durante la sesión. Si falta medición común suficiente, se informa el problema y se conservan las capturas para revisión.
 
 Se realizan dos corridas, no las doce de la comparación obligatoria ni un estudio de repetibilidad completo. El estado físico de la esponja y del montaje puede variar entre corridas aunque la configuración sea la misma. La ronda requiere ESP32 y su flujo se ha comprobado con UART y planta simuladas. Su funcionamiento físico sigue pendiente.
+
+
+## Revisar capturas para identificación
+
+En Captura automática, abre **Identificación · revisar capturas**. Funciona sin conectar la ESP32. Agrega una carpeta de captura o una carpeta con capturas como subcarpetas inmediatas. Puedes agregar más carpetas y limpiar la lista sin modificar los archivos originales.
+
+La tabla muestra cada ensayo por archivo, número y época del reloj, con tipo, ángulo, RPM iniciales, duración programada, cantidad de mediciones conservadas y resultado de la revisión. Selecciona una fila para ver la duración registrada, la terminación, los motivos de rechazo y la gráfica del tramo conservado.
+
+Esta primera versión prepara ensayos de giro libre y frenado con ángulo fijo. Los ensayos PID aparecen con un motivo de exclusión. La pestaña Modelo permite ajustar parámetros y comprobar predicciones con corridas reservadas. La misma ventana también permite adquirir una ronda de seis corridas con la ESP32.
+
+Los filtros iniciales conservan mediciones entre 150 y 1300 RPM cuyos intervalos comiencen después de 0,5 s. Son límites de trabajo modificables, no una banda física certificada. Cambia los filtros y pulsa **Volver a revisar**. Se necesitan al menos tres mediciones únicas para superar esta revisión mínima. Esto no garantiza que haya suficiente información para identificar un buen modelo.
+
+Las capturas nuevas declaran las ventanas por vuelta y cuántos intervalos promedia cada medición. Si una captura antigua no registra ventanas, queda pendiente hasta introducir el dato en **Ventanas en capturas antiguas**. Esa selección solo se aplica a registros sin el dato y a todas las carpetas cargadas. Revisa juntas únicamente capturas antiguas cuyo montaje conozcas. El formato antiguo sin MEDICION_INTERVALOS se interpreta como un intervalo entre marcas, siguiendo el lector MATLAB existente. No se deduce la configuración probando cuál produce un resultado favorable.
+
+Cada medición conserva el periodo observado y el inicio, final y centro de su ventana temporal. Se eliminan las repeticiones de un mismo contador de pulsos y se comprueba su coherencia. Las RPM no se interpolan ni se reemplazan las mediciones inválidas por cero. Los ensayos y reinicios se mantienen separados.
+
+Se señalan finales ausentes, cancelaciones, fallos, huecos de diagnóstico mayores de 150 ms, motor encendido, pérdidas de cola, cambios de ángulo, contadores incoherentes y diferencias entre las RPM y el periodo del sensor. La liberación del servo posterior al último diagnóstico del ensayo no se confunde con un cambio de ángulo durante el tramo observado. Un final por duración sin señal permite revisar el tramo válido y advierte que no confirma velocidad cero. Las capturas simuladas se identifican como tales.
+
+**Utilizable** significa que el registro supera estas comprobaciones. El montaje, el ángulo de liberación y las condiciones físicas deben corresponder a los del ensayo que se quiere modelar. La columna Uso permite seleccionar dos corridas de ajuste y una reservada por condición para la pestaña Modelo.
+
+
+## Ajustar el modelo de identificación
+
+En la pestaña **Capturas**, usa la columna **Uso** para asignar exactamente dos corridas a **Libre · ajuste**, una a **Libre · reservada**, dos a **Freno · ajuste** y una a **Freno · reservada**. Las demás pueden quedar en **No usar**. Cada una de las seis debe ser un ensayo distinto y superar la revisión del registro.
+
+En **Modelo**, confirma el ángulo que libera el freno y el ángulo fijo que quieres caracterizar. Los valores iniciales son 45° y 35°. El programa comprueba que las órdenes registradas correspondan a esos ángulos. Pulsa **Ajustar modelo**. El cálculo se ejecuta en segundo plano y no envía comandos a la ESP32.
+
+El giro libre se aproxima mediante `dn/dt = -a - b*n`. El término `a` representa una desaceleración constante en RPM/s y `b` representa la parte que depende de la velocidad, en 1/s. Para el ángulo de frenado se usa `dn/dt = -a - b*n - c`. El coeficiente `c` es el frenado adicional de ese ángulo, también en RPM/s. Se ajustan primero `a` y `b` con las dos corridas libres. Después se mantienen fijos para estimar `c` con las dos corridas de freno.
+
+Se usa la intersección de las bandas de RPM observadas en las cuatro corridas de ajuste. Debe tener un ancho mayor de 10 RPM. Las dos reservadas no eligen esa banda ni los parámetros. La misma banda se aplica a las seis corridas y debe dejar al menos tres mediciones y 0,25 s de tramo en cada una. La tabla de resultados muestra cuántas mediciones se conservaron respecto de las disponibles tras la revisión. La comprobación solo describe ese tramo común.
+
+El modelo calcula el promedio de su velocidad sobre cada ventana real del sensor. No compara directamente ese promedio con una velocidad instantánea en el centro de la ventana. La primera ventana conservada de cada corrida fija su condición inicial. Las predicciones siguientes se calculan sin corregirlas con las medidas posteriores. Se excluye esa primera ventana del MAE, RMSE y error máximo.
+
+La pantalla muestra los tres coeficientes, la banda, las métricas de las seis corridas y una gráfica seleccionable por ensayo. Las corridas reservadas se identifican por separado. Las advertencias señalan pocas mediciones, parámetros en cero y ajustes que no distinguen bien valores cercanos de `b`. Son advertencias numéricas exploratorias, no intervalos de confianza ni una certificación del ajuste.
+
+El cálculo usa solo la biblioteca estándar de Python. Para cada valor de `b` resuelve `a` por mínimos cuadrados, con restricción no negativa. Busca `b` entre cero y 5 1/s mediante una exploración inicial y refinamiento local. Rechaza un óptimo en el límite superior. El término `c` también debe ser no negativo. Se permiten los límites de desaceleración constante y rozamiento solo dependiente de la velocidad. Se rechazan mezclas de fuentes, distintas configuraciones del sensor, bandas sin solapamiento y predicciones que alcanzan velocidades no positivas dentro de las ventanas observadas.
+
+Cambiar los ángulos o las corridas de ajuste descarta el modelo mostrado. Cambiar únicamente las reservadas conserva los parámetros fijos para volver a comprobarlos. Cambiar filtros exige volver a revisar las capturas y asignar sus usos otra vez. Guardar resultados conserva un paquete portable. Abrir resultados guardados recupera los datos, las gráficas y el modelo sin volver a ajustar. No se cambia el firmware, sus ganancias ni su tabla de frenado.
+
+El modelo cubre los dos ángulos y la banda indicados. No identifica otros ángulos ni predice la parada completa. El usuario debe confirmar que las seis corridas pertenecen al mismo montaje físico. Que los archivos tengan la misma configuración del sensor no prueba por sí solo esa equivalencia.
+
+
+## Capturar una ronda de identificación
+
+Conecta la ESP32 desde la ventana principal y abre **Identificación · revisar capturas**. En la pestaña **Modelo**, confirma el ángulo de frenado. Para la ronda física debe ser un ángulo entero entre 32° y 44°. La liberación se mantiene en 45°, de acuerdo con el firmware actual.
+
+En **Capturas**, configura las duraciones de **Giro libre** y **Con freno** y selecciona el perfil de inicio de 1300 o 1100 RPM. Las duraciones iniciales son 20 y 10 segundos y se pueden cambiar entre 1 y 30 segundos. Son valores iniciales de trabajo, pendientes de comprobar con la maqueta.
+
+Pulsa **Iniciar seis corridas**. La aplicación confirma la duración y el perfil antes de cada corrida y usa auto_fijo45 para las tres primeras y auto_fijo seguido del ángulo elegido para las tres restantes. No utiliza PID para obtener estas capturas. Las dos primeras de cada grupo quedan destinadas al ajuste y la tercera a comprobación reservada, antes de conocer sus resultados.
+
+La ronda exige diagnóstico reciente, motor apagado, ensayo detenido y diagnóstico GPIO desactivado al iniciarse. No puede ejecutarse junto a la ronda de periodos. Durante su ejecución se bloquean los cambios de configuración y los inicios manuales. **Cancelar ronda**, **Cancelar** y **Motor apagado** interrumpen la secuencia y solicitan cancelar al firmware. Cerrar únicamente la ventana de identificación deja la ronda en curso. La ventana principal conserva la cancelación y muestra que hay una identificación activa.
+
+Cada inicio debe confirmar el ángulo armado y los metadatos de seis ventanas con medición de vuelta completa. El diagnóstico del ensayo debe indicar modo fijo, motor apagado, ángulo correcto y ninguna pérdida de cola. La duración registrada al inicio y el final observado deben corresponder a los valores previstos. El tiempo del final puede diferir hasta 250 ms. Un fallo, cancelación, reinicio, confirmación incompatible, pérdida de diagnóstico o espera agotada interrumpe la ronda.
+
+Entre corridas se espera motor apagado y modo finalizado. Se requieren tres segundos estables con una medición reciente de hasta 100 RPM o con parada inferida. La inferencia exige ausencia de señal durante al menos un segundo y una última lectura reciente de hasta 350 RPM. Ese criterio se guarda como PARADA_INFERIDA y no se presenta como velocidad cero medida. La espera entre corridas tiene un máximo de 60 segundos. Las confirmaciones tienen cinco segundos de margen, la preparación automática hasta 85 segundos y el ensayo su duración más siete segundos. Un hueco de diagnóstico mayor de 1,5 segundos interrumpe la secuencia.
+
+Las seis corridas quedan en los CSV de la conexión actual. El archivo ronda_identificacion_*.json guarda configuración, progreso, motivo de interrupción y las identidades por archivo, época del reloj, número e inicio. También conserva los usos de ajuste y reserva y el criterio para reanudar. El registro se actualiza mediante reemplazo de un archivo temporal. Si falla el guardado, se detiene la secuencia y se solicita cancelar.
+
+Después del sexto final se espera diagnóstico de motor apagado y modo finalizado. La ronda se completa tras escribir la última fila CSV, sin afirmar que el disco haya alcanzado velocidad cero. La aplicación carga automáticamente las seis corridas en la ventana de identificación y asigna sus usos. **Abrir las seis capturas** permite volver a cargarlas mientras se conserva el estado de esa ronda. Se mantienen los filtros de revisión elegidos. Una corrida que no supera la revisión aparece con sus motivos y no se asigna al ajuste.
+
+Revisa las capturas y pulsa **Ajustar modelo** cuando las seis sean utilizables. El ajuste no se dispara automáticamente. La prueba con UART ficticia verifica la secuencia y los archivos, pero las duraciones, el contacto del servo, las RPM de inicio y las esperas deben comprobarse con la maqueta. Una interrupción física de UART puede impedir que el dispositivo reciba cancelar. La aplicación no afirma una parada confirmada en ese caso.
+
+
+## Comprobar las corridas reservadas
+
+Después de **Ajustar modelo**, la tabla superior de la pestaña **Modelo** resume el giro libre y el frenado fijo reservados. Muestra el RMSE de las dos corridas de ajuste de cada condición y el MAE, RMSE y error máximo de la reservada. El RMSE de ajuste se combina ponderando por la cantidad de errores evaluados. Las mediciones usadas indican cuánto del tramo revisado quedó dentro de la banda común.
+
+El ajuste y la comprobación son operaciones separadas en el programa. El modelo conserva los parámetros, la banda y sus cuatro corridas de ajuste. **Comprobar reservadas** evalúa las dos corridas actualmente marcadas como reservadas con esos mismos parámetros. No vuelve a estimar a, b o c y no elige una banda nueva. Si cambias solo una reservada, el modelo sigue disponible. Cambiar una corrida de ajuste, un ángulo o los filtros descarta el modelo y exige ajustar de nuevo.
+
+La selección bajo la tabla permite ver cada corrida. Se muestran la velocidad medida, la predicción y una segunda gráfica con el error del modelo respecto de la medida. Un error positivo significa que el modelo predice más RPM. La primera ventana fija la condición inicial, queda fuera de la gráfica de errores y no se incluye en las métricas. Los errores siguientes describen una predicción sin correcciones con las medidas posteriores.
+
+La aplicación no declara aprobado o rechazado por un umbral inventado. Los errores y la cobertura permiten valorar el ajuste. La tolerancia admisible debe decidirse según el ensayo y comprobarse con la maqueta. Las dos corridas reservadas continúan siendo independientes del ajuste de coeficientes.
+
+
+## Guardar y volver a abrir resultados
+
+Pulsa **Guardar resultados** y elige una carpeta. Se crea una subcarpeta nueva llamada identificacion_ seguida de fecha, hora y un identificador. No sobrescribe resultados anteriores. El paquete se publica cuando termina de escribirse. Si ocurre un fallo, se elimina su carpeta temporal y el resultado permanece en la ventana para volver a intentar guardarlo.
+
+El paquete incluye estos archivos.
+
+| Archivo | Contenido |
+|---|---|
+| modelo.json | Modelo fijo, condiciones, filtros disponibles, identidades originales, datos revisados, predicciones, métricas y advertencias |
+| metricas.csv | Métricas, usos e identidades de las seis corridas |
+| RESUMEN.md | Explicación breve del modelo, comprobación reservada y enlaces a las gráficas |
+| manifest.json | Huellas SHA-256 de los archivos exportados |
+| corrida_01 a corrida_06 | Datos revisados en mediciones.csv, predicciones con indicador de evaluación en predicciones.csv y gráficas de predicción y error en PNG y SVG |
+
+Las gráficas se exportan con Matplotlib en segundo plano. El cálculo de coeficientes mantiene sus operaciones con la biblioteca estándar. Se añade Matplotlib a requirements-escritorio.txt y a la comprobación del lanzador banco_frenado.py para que el entorno local lo prepare cuando haga falta. No se instala ningún paquete global desde la aplicación.
+
+Para recuperar el trabajo, pulsa **Abrir resultados guardados** y selecciona modelo.json. Ese archivo incorpora los datos necesarios para recuperar las seis corridas, sus usos y los resultados aunque las carpetas originales estén en otra computadora. Se mantienen las identidades originales como procedencia y no se intenta abrir esos archivos. Las gráficas de la ventana se dibujan a partir de los datos incorporados. Cuando las seis corridas conservan los mismos filtros registrados, la ventana también los restaura.
+
+La reapertura comprueba la versión, la huella del resultado y su coherencia con el modelo fijo. Vuelve a calcular las predicciones reservadas y las métricas para comprobarlas, pero no reajusta coeficientes. Se admite una diferencia numérica mínima entre plataformas. El manifest conserva las huellas de los archivos acompañantes y no sustituye esta comprobación del archivo modelo.json.
+
+Puedes compartir toda la carpeta para consultar el resumen, los CSV y las imágenes sin ejecutar la aplicación. También puedes compartir solo modelo.json para abrirlo en otra instalación de la aplicación. Los datos incluidos son los conservados después de la revisión, no una copia de todos los archivos seriales originales. Para ampliar el análisis a muestras descartadas hay que conservar también las capturas originales.
+
+Abrir un resultado guardado no inicia corridas ni cambia parámetros de la ESP32. La primera versión completa cubre la lectura, ajuste, ronda de adquisición, comprobación reservada y guardado. La validación del montaje actual sigue pendiente de ensayos físicos.

@@ -28,6 +28,7 @@ from panel.simulacion import Simulacion
 from panel.referencias import CURVAS
 from panel.presentacion import velocidad_para_pantalla
 from ronda_periodos import RondaPeriodos
+from ronda_identificacion import RondaIdentificacion
 
 def ahora():
     return datetime.now(ZoneInfo('America/Costa_Rica'))
@@ -111,6 +112,7 @@ class Banco:
         self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
         self.cancelacion_ronda_pendiente=False
         self.ronda=RondaPeriodos(self._enviar_ronda,self._guardar_ronda)
+        self.identificacion=RondaIdentificacion(self._enviar_ronda,self._guardar_ronda)
 
     def _enviar_ronda(self, comando):
         if comando == 'cancelar':
@@ -121,14 +123,15 @@ class Banco:
         self.ordenes.put_nowait(comando)
 
     def _guardar_ronda(self, estado):
-        ruta = Path(self.carpeta) / ('ronda_periodos_' + estado['id'] + '.json')
+        prefijo = 'ronda_identificacion_' if estado.get('tipo') == 'identificacion' else 'ronda_periodos_'
+        ruta = Path(self.carpeta) / (prefijo + estado['id'] + '.json')
         temporal = ruta.with_suffix('.tmp')
         temporal.write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding='utf-8')
         temporal.replace(ruta)
 
     def iniciar_ronda(self, opciones):
         with self.lock:
-            if self.ronda.activa:
+            if self.ronda.activa or self.identificacion.activa:
                 raise ValueError('Ya hay una ronda en curso.')
             if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
                     or self.detener.is_set()):
@@ -153,6 +156,31 @@ class Banco:
             if not self.ronda.activa:
                 raise OSError(self.ronda.motivo)
             self.evento('Ronda iniciada · 20 ms y después 50 ms')
+
+    def iniciar_identificacion(self, opciones):
+        with self.lock:
+            if self.ronda.activa or self.identificacion.activa:
+                raise ValueError('Ya hay una ronda en curso.')
+            if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
+                    or self.detener.is_set()):
+                raise ValueError('Conecta la ESP32 para ejecutar la ronda de identificación.')
+            if (self.diagnosticado is None or time.monotonic() - self.diagnosticado > 1
+                    or self.ultimo.get('modo') not in ('REPOSO', 'FINALIZADO', 'CANCELADO')
+                    or self.ultimo.get('motor_encendido') != 0 or self.sensor.get('activo')):
+                raise ValueError('Se necesita diagnóstico reciente, ensayo detenido, motor apagado y diagnóstico GPIO desactivado.')
+            if not self.ordenes.empty():
+                raise ValueError('Hay órdenes pendientes. Espera antes de iniciar la ronda.')
+            c = {k: opciones.get(k) for k in ('duracion_libre_ms', 'duracion_freno_ms', 'angulo_freno', 'perfil_rpm')}
+            if any(type(c[k]) is not int or not 1000 <= c[k] <= 30000 for k in ('duracion_libre_ms', 'duracion_freno_ms')):
+                raise ValueError('Las duraciones deben estar entre 1 y 30 segundos.')
+            if type(c['angulo_freno']) is not int or not 32 <= c['angulo_freno'] <= 44:
+                raise ValueError('El ángulo fijo de esta ronda debe estar entre 32 y 44 grados.')
+            if c['perfil_rpm'] not in (1100, 1300):
+                raise ValueError('Selecciona un perfil de 1100 o 1300 RPM.')
+            self.identificacion.iniciar(ahora().strftime('%Y%m%d_%H%M%S_%f'), c)
+            if not self.identificacion.activa:
+                raise OSError(self.identificacion.motivo)
+            self.evento('Ronda de identificación iniciada · tres corridas libres y tres con freno fijo')
 
     def publicar_terminal(self,texto):
         try: self.salida_terminal.put_nowait(str(texto))
@@ -242,6 +270,7 @@ class Banco:
                 self.evento(' · '.join(fila))
                 self._evento_ensayo(fila[1], fila[2])
                 self.ronda.evento(fila[1], fila[2], fila[0])
+                self.identificacion.evento(fila[1], fila[2], fila[0])
                 return
             if tipo=='datos':
                 self.angulo=int(fila[2])
@@ -260,6 +289,7 @@ class Banco:
             self.ultimo=d
             self.historia.append(d.copy())
             self.ronda.diagnostico(d)
+            self.identificacion.diagnostico(d)
 
     def recibir_sensor(self,linea,archivo):
         """Valida cambios GPIO independientes de las muestras de RPM a 10 Hz."""
@@ -306,6 +336,7 @@ class Banco:
                 perfil_inicio_rpm=self.perfil_inicio_rpm,confirmacion_perfil=self.confirmacion_perfil,
                 periodo_pid_us=self.periodo_pid_us,confirmacion_periodo_pid=self.confirmacion_periodo_pid,
                 resumen_ensayo=self.resumen_ensayo,ronda_periodos=self.ronda.estado(),
+                ronda_identificacion=self.identificacion.estado(),
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -357,6 +388,7 @@ class Banco:
                 self.inicio=time.monotonic(); self.simulador=simulador
                 self.cancelacion_ronda_pendiente=False
                 self.ronda=RondaPeriodos(self._enviar_ronda,self._guardar_ronda)
+                self.identificacion=RondaIdentificacion(self._enviar_ronda,self._guardar_ronda)
                 self.detener=threading.Event(); self.ordenes=queue.Queue(maxsize=64)
                 self.hilo=threading.Thread(target=self.ejecutar,args=(carpeta,puerto,simulador),daemon=True)
                 self.hilo.start()
@@ -404,6 +436,7 @@ class Banco:
                         if not simulador and linea.startswith('#READY'):
                             with self.lock:
                                 self.ronda.abortar('La ESP32 se reinició durante la ronda.')
+                                self.identificacion.abortar('La ESP32 se reinició durante la ronda.')
                             # Abrir USB puede reiniciar la placa: consultar otra vez tras su arranque.
                             with self.lock:
                                 self.ganancias_pid = {}
@@ -419,12 +452,14 @@ class Banco:
                         registro.procesar(linea)
                     with self.lock:
                         self.ronda.actualizar()
+                        self.identificacion.actualizar()
         except Exception as exc:
             with self.lock: self.error=str(exc)
             self.evento('Error de captura · '+str(exc))
         finally:
             with self.lock:
                 self.ronda.abortar('La captura o la conexión se cerró durante la ronda.')
+                self.identificacion.abortar('La captura o la conexión se cerró durante la ronda.')
             if puerto:
                 if self.cancelacion_ronda_pendiente:
                     try:
@@ -441,9 +476,10 @@ class Banco:
     def enviar(self,comando):
         with self.lock:
             if not self.hilo or not self.hilo.is_alive() or self.detener.is_set(): raise ValueError('No hay fuente conectada')
-            if self.ronda.activa:
+            if self.ronda.activa or self.identificacion.activa:
                 if comando in ('cancelar', 'motor_off'):
                     self.ronda.abortar('Ronda cancelada por el operador.')
+                    self.identificacion.abortar('Ronda cancelada por el operador.')
                     return
                 if comando not in ('estado', 'ganancias', 'perfil', 'periodo_pid', '?', 'v'):
                     raise ValueError('Hay una ronda en curso. Cancélala antes de modificar el ensayo.')
@@ -469,6 +505,7 @@ class Banco:
         with self.operacion:
             with self.lock:
                 self.ronda.abortar('Se solicitó desconectar durante la ronda.')
+                self.identificacion.abortar('Se solicitó desconectar durante la ronda.')
             self.detener.set()
             if self.hilo:
                 self.hilo.join(timeout=3)
