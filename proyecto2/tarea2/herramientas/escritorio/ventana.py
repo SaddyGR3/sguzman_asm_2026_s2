@@ -92,6 +92,8 @@ class VentanaBanco(QMainWindow):
         self._perfil_editado = False
         self._confirmacion_periodo_vista = None
         self._periodo_editado = False
+        self._confirmaciones_region_vistas = {}
+        self._regiones_editadas = set()
         self.comparador = None
         self._ronda_resultado_visto = None
         self._puertos = None
@@ -329,6 +331,51 @@ class VentanaBanco(QMainWindow):
         caja_pid.addWidget(self.estado_envio_ganancias_pid)
         for campo in self.ganancias_pid.values():
             campo.valueChanged.connect(self._marcar_ganancias_pid)
+
+        _, caja_regiones = self._grupo('Ganancias por regiones', controles)
+        caja_regiones.addWidget(self._ayuda('Dos juegos PID según RPM validada. Configurar entre ensayos; guardar deja el modo fijo hasta pulsar Activar.'))
+        self.campos_regiones = {}
+        for clave, etiqueta, minimo, maximo, valor in (
+                ('umbral_rpm', 'Umbral · RPM', 200, 1200, 800),
+                ('banda_rpm', 'Histéresis · ±RPM', 10, 200, 50)):
+            fila = QHBoxLayout()
+            campo = QSpinBox()
+            campo.setRange(minimo, maximo)
+            campo.setValue(valor)
+            self.campos_regiones[clave] = campo
+            fila.addWidget(QLabel(etiqueta))
+            fila.addWidget(campo, 1)
+            caja_regiones.addLayout(fila)
+        for zona, titulo in (('alta', 'Velocidad alta'), ('baja', 'Velocidad baja')):
+            caja_regiones.addWidget(QLabel(titulo))
+            fila = QHBoxLayout()
+            for ganancia, valor, maximo in (('kp', .005, .1), ('ki', .008 if zona == 'baja' else .004, .1), ('kd', 0, .01)):
+                campo = QDoubleSpinBox()
+                campo.setDecimals(6)
+                campo.setRange(0, maximo)
+                campo.setSingleStep(.0001)
+                campo.setValue(valor)
+                self.campos_regiones[f'{zona}_{ganancia}'] = campo
+                columna = QVBoxLayout()
+                columna.addWidget(QLabel(ganancia.upper()))
+                columna.addWidget(campo)
+                fila.addLayout(columna, 1)
+            caja_regiones.addLayout(fila)
+        self.boton_guardar_regiones = self._boton('Guardar regiones', self.enviar_regiones_pid)
+        caja_regiones.addWidget(self.boton_guardar_regiones)
+        fila = QHBoxLayout()
+        self.boton_region_on = self._boton('Activar regiones', lambda: self.enviar_modo_regiones(True))
+        self.boton_region_off = self._boton('Usar ganancias fijas', lambda: self.enviar_modo_regiones(False))
+        fila.addWidget(self.boton_region_on)
+        fila.addWidget(self.boton_region_off)
+        caja_regiones.addLayout(fila)
+        self.estado_regiones_pid = self._ayuda('ESP32 · esperando configuración regional.')
+        self.estado_envio_regiones = self._ayuda('Los valores mostrados son un borrador hasta recibir confirmación.')
+        caja_regiones.addWidget(self.estado_regiones_pid)
+        caja_regiones.addWidget(self.estado_envio_regiones)
+        for clave, campo in self.campos_regiones.items():
+            campo.valueChanged.connect(lambda _valor, nombre=clave: self._regiones_editadas.add(nombre))
+            campo.valueChanged.connect(self._marcar_regiones_pid)
 
         _, caja = self._grupo('Control manual y calibración', controles)
         fila = QHBoxLayout()
@@ -581,6 +628,8 @@ class VentanaBanco(QMainWindow):
 
         def conectado(datos):
             self._cierre_sin_confirmacion = False
+            self._confirmaciones_region_vistas.clear()
+            self._regiones_editadas.clear()
             self.ultimo_evento = id_anterior
             self.eventos.clear()
             self.pausado = False
@@ -589,6 +638,7 @@ class VentanaBanco(QMainWindow):
                 self.puerto.setCurrentText(datos['puerto'])
             if datos['fuente'] == 'ESP32':
                 self.enviar('ganancias')
+                self.enviar('regiones')
                 self.enviar('perfil')
                 self.enviar('periodo_pid')
             self.mensaje('Fuente conectada. Captura automática activa.')
@@ -645,6 +695,84 @@ class VentanaBanco(QMainWindow):
         for nombre, campo in self.ganancias_pid.items():
             if not self.enviar(nombre + format(campo.value(), '.6f')):
                 return
+
+    def _actualizar_regiones_pid(self, estado):
+        confirmadas = estado.get('regiones_pid', {})
+        revisiones = estado.get('confirmaciones_regiones_pid', {})
+        for clave, campo in self.campos_regiones.items():
+            if clave not in confirmadas:
+                self._confirmaciones_region_vistas.pop(clave, None)
+                continue
+            revision = revisiones.get(clave)
+            escala = 1 if clave.endswith('_rpm') else 1000000
+            if clave in self._regiones_editadas:
+                if round(campo.value() * escala) == round(confirmadas[clave] * escala):
+                    self._regiones_editadas.remove(clave)
+                    self._confirmaciones_region_vistas[clave] = revision
+                continue
+            if revision != self._confirmaciones_region_vistas.get(clave) and not (
+                    campo.hasFocus() or campo.lineEdit().hasFocus()):
+                self._confirmaciones_region_vistas[clave] = revision
+                campo.blockSignals(True)
+                campo.setValue(confirmadas[clave])
+                campo.blockSignals(False)
+        modo = {0: 'ganancias fijas', 1: 'regiones activas'}.get(confirmadas.get('modo'), 'sin confirmar')
+        zona = {0: 'baja', 1: 'alta'}.get(confirmadas.get('activa'), 'sin cambio registrado')
+        self.estado_regiones_pid.setText(
+            f'Confirmado ESP32 · {modo} · umbral {confirmadas.get("umbral_rpm", "—")} RPM · '
+            f'banda ±{confirmadas.get("banda_rpm", "—")} RPM · última región {zona}.')
+        self._marcar_regiones_pid()
+
+    def _marcar_regiones_pid(self):
+        confirmadas = (self.actual or {}).get('regiones_pid', {})
+        pendientes = [clave for clave, campo in self.campos_regiones.items()
+                      if clave in confirmadas and
+                      round(campo.value() * (1 if clave.endswith('_rpm') else 1000000)) !=
+                      round(confirmadas[clave] * (1 if clave.endswith('_rpm') else 1000000))]
+        if pendientes:
+            texto = 'Borrador sin confirmar · ' + ', '.join(pendientes)
+        elif len(confirmadas) < 9:
+            texto = 'Esperando configuración regional de la ESP32.'
+        else:
+            texto = 'Parámetros regionales confirmados.'
+        self.estado_envio_regiones.setText(texto)
+        self.estado_envio_regiones.setStyleSheet('color: #a65d00; font-weight: 600;' if pendientes else '')
+
+    def enviar_regiones_pid(self):
+        estado = self.banco.estado_actual()
+        if not estado.get('activo') or estado.get('fuente') != 'ESP32' or estado.get('ultimo', {}).get('modo') in ACTIVOS:
+            self.mensaje('Configura las regiones con la ESP32 conectada y el ensayo detenido.', error=True)
+            return
+        for zona in ('alta', 'baja'):
+            if not any(self.campos_regiones[f'{zona}_{k}'].value() > 0 for k in ('kp', 'ki', 'kd')):
+                self.mensaje('Cada región necesita al menos una ganancia positiva.', error=True)
+                return
+        # Desactivar antes de modificar permite cambiar todas las ganancias sin estados parciales.
+        if not self.enviar('region_off'):
+            return
+        for clave, prefijo in (('umbral_rpm', 'region_umbral'), ('banda_rpm', 'region_banda')):
+            if not self.enviar(prefijo + str(self.campos_regiones[clave].value())):
+                return
+        for zona in ('alta', 'baja'):
+            for ganancia in ('kp', 'ki', 'kd'):
+                if not self.enviar(f'{zona}_{ganancia}' + format(self.campos_regiones[f'{zona}_{ganancia}'].value(), '.6f')):
+                    return
+        self.mensaje('Configuración enviada. Espera las confirmaciones antes de activar regiones.')
+
+    def enviar_modo_regiones(self, activar):
+        estado = self.banco.estado_actual()
+        if not estado.get('activo') or estado.get('fuente') != 'ESP32' or estado.get('ultimo', {}).get('modo') in ACTIVOS:
+            self.mensaje('Cambia el modo regional solo entre ensayos con la ESP32 conectada.', error=True)
+            return
+        if activar:
+            confirmadas = estado.get('regiones_pid', {})
+            if any(clave not in confirmadas or
+                   round(campo.value() * (1 if clave.endswith('_rpm') else 1000000)) !=
+                   round(confirmadas[clave] * (1 if clave.endswith('_rpm') else 1000000))
+                   for clave, campo in self.campos_regiones.items()):
+                self.mensaje('Guarda y confirma los valores regionales antes de activarlos.', error=True)
+                return
+        self.enviar('region_on' if activar else 'region_off')
 
     def _actualizar_perfil(self, estado):
         rpm = estado.get('perfil_inicio_rpm')
@@ -848,6 +976,10 @@ class VentanaBanco(QMainWindow):
             boton.setEnabled(conectado and not ocupado)
         for campo in self.ganancias_pid.values():
             campo.setEnabled(real and not en_ensayo and not ocupado)
+        for campo in self.campos_regiones.values():
+            campo.setEnabled(real and not en_ensayo and not ocupado)
+        for boton in (self.boton_guardar_regiones, self.boton_region_on, self.boton_region_off):
+            boton.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.boton_ganancias_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.periodo_pid.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_periodo_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
@@ -879,6 +1011,7 @@ class VentanaBanco(QMainWindow):
         self.actual = estado
         d = estado.get('ultimo', {})
         self._actualizar_ganancias_pid(estado)
+        self._actualizar_regiones_pid(estado)
         self._actualizar_perfil(estado)
         self._actualizar_periodo_pid(estado)
         self._actualizar_ronda(estado)

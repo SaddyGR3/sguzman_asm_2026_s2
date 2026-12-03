@@ -82,6 +82,11 @@ constexpr uint32_t tiempoExtraFinPidMs = 2000;
 constexpr float pidKp = 0.005f;
 constexpr float pidKi = 0.004f;
 constexpr float pidKd = 0.0f;
+// Punto inicial de prueba para el extra; ajustar con capturas fisicas.
+constexpr int pidRegionUmbralRpm = 800;
+constexpr int pidRegionBandaRpm = 50;
+// Candidato regional ensayado el 2 de diciembre; el modo inicia apagado.
+constexpr float pidRegionBajaKi = 0.008f;
 // Respaldo lineal de seis segundos si se deshabilita su anticipacion.
 constexpr float pidAccionInicial = 0.55f;
 // La base lineal usa la pendiente y RPM reales del inicio de cada ensayo.

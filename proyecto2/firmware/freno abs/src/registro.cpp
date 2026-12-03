@@ -31,6 +31,7 @@ void imprimirAyuda() {
   Serial.println("#HELP,+/-: paso; pN: paso 1..10; gN: angulo directo 0..90; c/f: contacto; m: marca manual de fuente apagada; v: pulsos y rechazados; r: reiniciar reloj; 0: rampa; s: detener; 90: volver; motor_on/motor_off: motor si esta habilitado");
   Serial.println("#HELP,perfil_1300/perfil_1100: velocidad entre ensayos; perfil: consultar activa");
   Serial.println("#HELP,kpVAL/kiVAL/kdVAL: ganancias entre ensayos (max 0.1/0.1/0.01); ganancias: consultar activas");
+  Serial.println("#HELP,regiones: consultar; region_umbralN/region_bandaN: umbrales RPM; alta_kp/ki/kdVAL y baja_kp/ki/kdVAL: ganancias; region_on/off: elegir modo entre ensayos");
   Serial.println("#HELP,periodo20/periodo50: periodo PID en ms entre ensayos; periodo_pid: consultar activo");
   Serial.println("#HELP,curva_lineal/curva_exponencial: seleccionar referencia entre ensayos");
   Serial.println("#HELP,preparar: liberar y encender; fijoN: apagar motor y frenar a N grados; tiempoN: duracion en ms; estado: consultar; cancelar: apagar y liberar; pid: iniciar ensayo con controlador");
