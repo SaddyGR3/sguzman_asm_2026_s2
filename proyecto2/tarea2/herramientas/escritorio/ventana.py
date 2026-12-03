@@ -371,6 +371,10 @@ class VentanaBanco(QMainWindow):
         caja.addWidget(self.boton_comparar)
         self.boton_identificacion = self._boton('Identificación · revisar capturas', self.abrir_identificacion)
         caja.addWidget(self.boton_identificacion)
+        self.boton_analisis = self._boton('Análisis', self.abrir_analisis)
+        caja.addWidget(self.boton_analisis)
+        for campo in self.ganancias_pid.values():
+            campo.valueChanged.connect(self._actualizar_analisis)
         controles.addStretch()
 
         scroll = QScrollArea()
@@ -782,6 +786,26 @@ class VentanaBanco(QMainWindow):
 
         self._ejecutar('resultado_ronda', leer, mostrar)
 
+    def abrir_analisis(self):
+        if not hasattr(self, 'analisis'):
+            from .ventana_analisis import VentanaAnalisis
+            self.analisis = VentanaAnalisis(self,
+                self.banco.salida if hasattr(self.banco, 'salida') else RAIZ.parent / 'capturas')
+        self._actualizar_analisis()
+        self.analisis.show()
+        self.analisis.raise_()
+        self.analisis.activateWindow()
+
+    def _actualizar_analisis(self, *_):
+        if hasattr(self, 'analisis'):
+            estado = self.actual or {}
+            confirmadas = {k: v for k, v in estado.get('ganancias_pid', {}).items()
+                           if estado.get('confirmaciones_ganancias_pid', {}).get(k) is not None}
+            if estado.get('fuente') != 'ESP32' or not estado.get('activo'):
+                confirmadas = {}
+            self.analisis.actualizar_ganancias(confirmadas,
+                {k: campo.value() for k, campo in self.ganancias_pid.items()})
+
     def abrir_identificacion(self):
         if not hasattr(self, 'identificacion'):
             self.identificacion = VentanaIdentificacion(self,
@@ -879,6 +903,7 @@ class VentanaBanco(QMainWindow):
         self.actual = estado
         d = estado.get('ultimo', {})
         self._actualizar_ganancias_pid(estado)
+        self._actualizar_analisis()
         self._actualizar_perfil(estado)
         self._actualizar_periodo_pid(estado)
         self._actualizar_ronda(estado)
