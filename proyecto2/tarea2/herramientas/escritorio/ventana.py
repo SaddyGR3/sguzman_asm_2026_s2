@@ -355,6 +355,7 @@ class VentanaBanco(QMainWindow):
                 campo.setRange(0, maximo)
                 campo.setSingleStep(.0001)
                 campo.setValue(valor)
+                campo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 self.campos_regiones[f'{zona}_{ganancia}'] = campo
                 columna = QVBoxLayout()
                 columna.addWidget(QLabel(ganancia.upper()))
@@ -363,12 +364,10 @@ class VentanaBanco(QMainWindow):
             caja_regiones.addLayout(fila)
         self.boton_guardar_regiones = self._boton('Guardar regiones', self.enviar_regiones_pid)
         caja_regiones.addWidget(self.boton_guardar_regiones)
-        fila = QHBoxLayout()
         self.boton_region_on = self._boton('Activar regiones', lambda: self.enviar_modo_regiones(True))
         self.boton_region_off = self._boton('Usar ganancias fijas', lambda: self.enviar_modo_regiones(False))
-        fila.addWidget(self.boton_region_on)
-        fila.addWidget(self.boton_region_off)
-        caja_regiones.addLayout(fila)
+        caja_regiones.addWidget(self.boton_region_on)
+        caja_regiones.addWidget(self.boton_region_off)
         self.estado_regiones_pid = self._ayuda('ESP32 · esperando configuración regional.')
         self.estado_envio_regiones = self._ayuda('Los valores mostrados son un borrador hasta recibir confirmación.')
         caja_regiones.addWidget(self.estado_regiones_pid)
@@ -418,6 +417,10 @@ class VentanaBanco(QMainWindow):
         caja.addWidget(self.boton_comparar)
         self.boton_identificacion = self._boton('Identificación · revisar capturas', self.abrir_identificacion)
         caja.addWidget(self.boton_identificacion)
+        self.boton_analisis = self._boton('Análisis', self.abrir_analisis)
+        caja.addWidget(self.boton_analisis)
+        for campo in self.ganancias_pid.values():
+            campo.valueChanged.connect(self._actualizar_analisis)
         controles.addStretch()
 
         scroll = QScrollArea()
@@ -910,6 +913,27 @@ class VentanaBanco(QMainWindow):
 
         self._ejecutar('resultado_ronda', leer, mostrar)
 
+    def abrir_analisis(self):
+        if not hasattr(self, 'analisis'):
+            from .ventana_analisis import VentanaAnalisis
+            self.analisis = VentanaAnalisis(self,
+                self.banco.salida if hasattr(self.banco, 'salida') else RAIZ.parent / 'capturas')
+        self._actualizar_analisis()
+        self.analisis.show()
+        self.analisis.raise_()
+        self.analisis.activateWindow()
+
+    def _actualizar_analisis(self, *_):
+        if hasattr(self, 'analisis'):
+            estado = self.actual or {}
+            confirmadas = {k: v for k, v in estado.get('ganancias_pid', {}).items()
+                           if estado.get('confirmaciones_ganancias_pid', {}).get(k) is not None}
+            if estado.get('fuente') != 'ESP32' or not estado.get('activo'):
+                confirmadas = {}
+            self.analisis.actualizar_ganancias(confirmadas,
+                {k: campo.value() for k, campo in self.ganancias_pid.items()})
+            self.analisis.actualizar_sesion(estado)
+
     def abrir_identificacion(self):
         if not hasattr(self, 'identificacion'):
             self.identificacion = VentanaIdentificacion(self,
@@ -1012,6 +1036,7 @@ class VentanaBanco(QMainWindow):
         d = estado.get('ultimo', {})
         self._actualizar_ganancias_pid(estado)
         self._actualizar_regiones_pid(estado)
+        self._actualizar_analisis()
         self._actualizar_perfil(estado)
         self._actualizar_periodo_pid(estado)
         self._actualizar_ronda(estado)

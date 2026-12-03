@@ -302,7 +302,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.ganancias_pid['kp'].setValue(.02)
         ventana.conectar()
         self.esperar(lambda: not ventana._trabajos)
-        self.assertEqual(banco.ordenes, ['ganancias', 'perfil', 'periodo_pid'])
+        self.assertEqual(banco.ordenes, ['ganancias', 'regiones', 'perfil', 'periodo_pid'])
         self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
 
     def test_ganancias_parser_estado_y_csv(self):
@@ -358,7 +358,7 @@ class PruebasEscritorio(unittest.TestCase):
                 self.esperar(lambda: banco.estado_actual()['ganancias_pid'].get('kd') == .0005)
                 self.esperar(lambda: banco.estado_actual()['perfil_inicio_rpm'] == 1100)
                 self.esperar(lambda: banco.estado_actual()['periodo_pid_us'] == 50000)
-                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n', b'periodo_pid\n'])
+                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'regiones\n', b'perfil\n', b'periodo_pid\n'])
                 # Los valores provienen de los eventos de la placa y se guardan en la captura.
                 banco.desconectar()
                 archivo = Path(banco.carpeta) / 'eventos_1.csv'
