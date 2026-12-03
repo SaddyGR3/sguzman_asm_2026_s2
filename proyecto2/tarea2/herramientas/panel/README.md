@@ -29,9 +29,9 @@ El botón Guardar gráfica descarga una imagen PNG de la gráfica de velocidad c
 
 ## Elegir la figura de referencia
 
-El selector Figura de referencia ofrece Lineal, Exponencial normalizada y Coseno suave en la simulación. Elegirla antes de Iniciar simulación la configura desde el comienzo. Con una simulación ya conectada, elegir otra y pulsar Aplicar figura antes de Preparar o después de terminar o cancelar. El texto Figura activa muestra la selección realmente aceptada.
+El selector Figura de referencia ofrece Lineal y Exponencial normalizada tanto en la simulación como en la ESP32. Elegirla antes de Iniciar simulación la configura desde el comienzo. Con una simulación ya conectada, elegir otra y pulsar Aplicar figura antes de Preparar o después de terminar o cancelar. El texto Figura activa muestra la selección realmente aceptada.
 
-La selección se bloquea durante PREPARACION, DESCENSO_LIBRE, FIJO y PID. La figura usada para dibujar la referencia es la misma que recibe el cálculo PID. La velocidad inicial se captura al iniciar el ensayo y la duración sigue siendo la configurada. Las tres curvas llegan a cero en T y permanecen allí.
+La selección se bloquea durante PREPARACION, DESCENSO_LIBRE, FIJO y PID. La figura usada para dibujar la referencia es la misma que recibe el cálculo PID. La velocidad inicial se captura al iniciar el ensayo y la duración sigue siendo la configurada. Las dos figuras del selector llegan a cero en T y permanecen allí.
 
 Con x igual a t dividido entre T, durante el intervalo de cero a T se usan estas expresiones.
 
@@ -39,13 +39,12 @@ Con x igual a t dividido entre T, durante el intervalo de cero a T se usan estas
 |---|---|
 | Lineal | $r=\omega_0(1-x)$ |
 | Exponencial normalizada | $r=\omega_0(e^{-2x}-e^{-2})/(1-e^{-2})$ |
-| Coseno suave | $r=\omega_0[1+\cos(\pi x)]/2$ |
 
-El factor dos de la exponencial fija la forma del dibujo elegido y no es una ganancia PID. Lineal y exponencial normalizada están disponibles en la simulación y en la ESP32 con el firmware actualizado. El coseno sigue solo en simulación. En la ESP32, pulsar Aplicar figura y esperar el evento de confirmación antes del ensayo.
+El factor dos de la exponencial fija la forma del dibujo elegido y no es una ganancia PID. En la ESP32, pulsar Aplicar figura y esperar el evento de confirmación antes del ensayo. La lectura de capturas antiguas que usaron coseno sigue disponible.
 
 Los metadatos conservan la figura inicial y el significado de los códigos. El evento `REFERENCIA_TIPO` identifica cada selección aceptada y se repite al iniciar cada ensayo. Cero corresponde a lineal, uno a exponencial y dos a coseno. Las modificaciones entre ensayos se reconstruyen desde eventos sin cambiar las columnas de los CSV.
 
-Que una figura se pueda seleccionar no demuestra que la planta pueda seguirla. El inicio suave del coseno puede desacelerar menos que el rozamiento natural, lo que el freno unilateral no puede corregir. Comparar con el giro libre y conservar los fallos y errores observados.
+Que una figura se pueda seleccionar no demuestra que la planta pueda seguirla. Compara con el giro libre y conserva los fallos y errores observados.
 
 ## Giro libre sin freno
 
@@ -83,7 +82,11 @@ python3 -m venv /tmp/asm-panel-venv
 /tmp/asm-panel-venv/bin/python panel_frenado.py
 ```
 
-Cierra PlatformIO Serial Monitor y cualquier programa que tenga abierto el puerto. Selecciona ESP32, busca o escribe el puerto y conecta. Se usa 115200 baudios. Abrir el puerto puede reiniciar algunas placas. El panel no envía `r`, no habilita el motor y no cambia las ganancias de la placa. Los campos Kp, Ki y Kd solo pertenecen a la simulación.
+Cierra PlatformIO Serial Monitor y cualquier programa que tenga abierto el puerto. Selecciona ESP32, busca o escribe el puerto y conecta. Se usa 115200 baudios. Abrir el puerto puede reiniciar algunas placas. Al conectar, el panel no envía `r`, no habilita el motor y no cambia las ganancias de la placa. Los campos Kp, Ki y Kd de Fuente de datos pertenecen solo a la simulación.
+
+### Ganancias por regiones de velocidad
+
+Abre **Ganancias PID por regiones** con la ESP32 conectada y el ensayo detenido. Ajusta el umbral, la histéresis y Kp/Ki/Kd de cada zona. **Guardar regiones** envía primero `region_off` y después los ocho valores; muestra lo confirmado por la placa. Cuando todos coincidan, pulsa **Activar regiones**. **Usar ganancias fijas** vuelve al juego PID fijo. Estos controles no se habilitan en la simulación ni durante una corrida. El preset experimental muestra 800 ± 50 RPM, alta 0,005/0,004/0 y baja 0,005/0,008/0 (Kp/Ki/Kd); sus resultados físicos y límites están en [la guía](../../../documentos/GUIA_GANANCIAS_POR_REGIONES.md).
 
 Los comandos se escriben en el puerto y el firmware conserva la decisión final sobre si los acepta. Un mensaje de orden enviada no es confirmación de movimiento. Revisa los eventos y el modo informado. Si la actuación PID o el motor siguen deshabilitados en el firmware, la interfaz mostrará los rechazos correspondientes.
 
@@ -134,4 +137,4 @@ Tras un segundo sin nuevas marcas, el estado SIN_SENAL se representa como cero e
 
 ### Figuras en ESP32
 
-El panel puede aplicar Lineal o Exponencial normalizada entre ensayos con el firmware actualizado. Pulsar Aplicar figura y esperar la confirmacion de figura activa. El coseno queda solo para simulacion. La exponencial ahora tiene forma dos y llega a cero en la duracion elegida, en coincidencia con C++. La primera prueba fisica preparada usa seis segundos y precarga 0,70. Ver PRUEBAS_FISICAS.md para el procedimiento.
+El panel puede aplicar Lineal o Exponencial normalizada entre ensayos con el firmware actualizado. Pulsar Aplicar figura y esperar la confirmacion de figura activa. El coseno se conserva para leer capturas y comandos antiguos de simulacion, pero no aparece en el selector. La exponencial ahora tiene forma dos y llega a cero en la duracion elegida, en coincidencia con C++. La primera prueba fisica preparada usa seis segundos y precarga 0,70. Ver PRUEBAS_FISICAS.md para el procedimiento.

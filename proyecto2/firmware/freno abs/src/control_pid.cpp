@@ -157,6 +157,29 @@ uint32_t tiempoCalculoUs = 0;
 uint32_t periodoActivoUs = Configuracion::periodoPidUs;
 uint32_t calculos = 0, dtMinimoUs = 0, dtMaximoUs = 0, calculoMaximoUs = 0, omitidosMaximos = 0;
 Ganancias activas{Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
+Ganancias alta{Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
+Ganancias baja{Configuracion::pidKp, Configuracion::pidRegionBajaKi, Configuracion::pidKd};
+bool regiones = false, regionSeleccionada = false, regionAlta = true;
+int umbralRpm = Configuracion::pidRegionUmbralRpm;
+int bandaRpm = Configuracion::pidRegionBandaRpm;
+uint32_t ultimaMuestraRegionUs = 0;
+bool gananciasUtiles(const Ganancias &g) { return g.kp > 0 || g.ki > 0 || g.kd > 0; }
+bool valorGananciaValido(Ganancia tipo, float valor) {
+  const float maximo = tipo == Ganancia::Kp ? kpMaximo : tipo == Ganancia::Ki ? kiMaximo : kdMaximo;
+  return isfinite(valor) && valor >= 0 && valor <= maximo;
+}
+void asignarGanancia(Ganancias &g, Ganancia tipo, float valor) {
+  if (tipo == Ganancia::Kp) g.kp = valor;
+  else if (tipo == Ganancia::Ki) g.ki = valor;
+  else g.kd = valor;
+}
+void informarRegionGanancias(bool esAlta) {
+  const Ganancias &g = esAlta ? alta : baja;
+  // Los nombres de eventos son constantes para conservar el CSV numerico.
+  Registro::emitirEvento(esAlta ? "PID_ALTA_KP_X1000000" : "PID_BAJA_KP_X1000000", static_cast<int>(g.kp * 1000000.0f + 0.5f), micros());
+  Registro::emitirEvento(esAlta ? "PID_ALTA_KI_X1000000" : "PID_BAJA_KI_X1000000", static_cast<int>(g.ki * 1000000.0f + 0.5f), micros());
+  Registro::emitirEvento(esAlta ? "PID_ALTA_KD_X1000000" : "PID_BAJA_KD_X1000000", static_cast<int>(g.kd * 1000000.0f + 0.5f), micros());
+}
 bool configurarControlador(const Ganancias &g) {
   return controlador.configurar({g.kp, g.ki, g.kd, Configuracion::pidTauDerivadaS,
       periodoActivoUs, Configuracion::intervaloMaximoPidUs});
@@ -268,11 +291,65 @@ void iniciar() {
   ajustesAB = Antibloqueo::iniciales();
   descartarAntibloqueo();
   activas = {Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
+  alta = activas;
+  baja = {Configuracion::pidKp, Configuracion::pidRegionBajaKi, Configuracion::pidKd};
+  regiones = false;
+  umbralRpm = Configuracion::pidRegionUmbralRpm;
+  bandaRpm = Configuracion::pidRegionBandaRpm;
   periodoActivoUs = Configuracion::periodoPidUs;
   configurarControlador(activas);
   reiniciar();
 }
 Ganancias leerGanancias() { return activas; }
+Ganancias leerGananciasRegion(bool esAlta) { return esAlta ? alta : baja; }
+bool regionesHabilitadas() { return regiones; }
+int leerUmbralRpm() { return umbralRpm; }
+int leerBandaRpm() { return bandaRpm; }
+void informarRegiones() {
+  Registro::emitirEvento("PID_REGION_MODO", regiones ? 1 : 0, micros());
+  Registro::emitirEvento("PID_REGION_UMBRAL_RPM", umbralRpm, micros());
+  Registro::emitirEvento("PID_REGION_BANDA_RPM", bandaRpm, micros());
+  informarRegionGanancias(true);
+  informarRegionGanancias(false);
+}
+bool configurarModoRegiones(bool habilitado) {
+  if (Ensayos::estaActivo() || (habilitado && (!gananciasUtiles(alta) || !gananciasUtiles(baja)))) {
+    Registro::emitirEvento("PID_REGION_RECHAZADA", 0, micros());
+    return false;
+  }
+  regiones = habilitado;
+  reiniciar();
+  informarRegiones();
+  return true;
+}
+bool configurarLimitesRegiones(int umbral, int banda) {
+  if (Ensayos::estaActivo() || umbral < 200 || umbral > 1200 || banda < 10 || banda > 200 ||
+      umbral <= banda || umbral + banda >= static_cast<int>(Configuracion::rpmMaximaMedible)) {
+    Registro::emitirEvento("PID_REGION_RECHAZADA", 1, micros());
+    return false;
+  }
+  umbralRpm = umbral;
+  bandaRpm = banda;
+  informarRegiones();
+  return true;
+}
+bool configurarGananciaRegion(bool esAlta, Ganancia tipo, float valor) {
+  if (Ensayos::estaActivo() || !valorGananciaValido(tipo, valor)) {
+    Registro::emitirEvento("PID_REGION_RECHAZADA", 2, micros());
+    return false;
+  }
+  Ganancias nuevas = esAlta ? alta : baja;
+  asignarGanancia(nuevas, tipo, valor);
+  if (regiones && !gananciasUtiles(nuevas)) {
+    Registro::emitirEvento("PID_REGION_RECHAZADA", 2, micros());
+    return false;
+  }
+  if (esAlta) alta = nuevas;
+  else baja = nuevas;
+  reiniciar();
+  informarRegionGanancias(esAlta);
+  return true;
+}
 uint32_t leerPeriodoUs() { return periodoActivoUs; }
 void informarPeriodo() {
   Registro::emitirEvento("PID_PERIODO_US", static_cast<int>(periodoActivoUs), micros());
@@ -302,16 +379,13 @@ void informarGanancias() {
   informarGanancia(Ganancia::Kd);
 }
 bool configurarGanancia(Ganancia tipo, float valor) {
-  const float maximo = tipo == Ganancia::Kp ? kpMaximo : tipo == Ganancia::Ki ? kiMaximo : kdMaximo;
-  if (Ensayos::estaActivo() || !isfinite(valor) || valor < 0 || valor > maximo) {
+  if (Ensayos::estaActivo() || !valorGananciaValido(tipo, valor)) {
     Registro::emitirEvento("PID_GANANCIA_RECHAZADA", static_cast<int>(tipo), micros());
     return false;
   }
   Ganancias nuevas = activas;
-  if (tipo == Ganancia::Kp) nuevas.kp = valor;
-  else if (tipo == Ganancia::Ki) nuevas.ki = valor;
-  else nuevas.kd = valor;
-  if (!configurarControlador(nuevas)) {
+  asignarGanancia(nuevas, tipo, valor);
+  if (!regiones && !configurarControlador(nuevas)) {
     Registro::emitirEvento("PID_GANANCIA_RECHAZADA", static_cast<int>(tipo), micros());
     return false;
   }
@@ -323,7 +397,7 @@ bool configurarGanancia(Ganancia tipo, float valor) {
 bool listoParaActuar() {
   return Configuracion::actuacionPIDHabilitada &&
       controlador.leer().estado != PID::Estado::SinConfigurar &&
-      (activas.kp > 0 || activas.ki > 0 || activas.kd > 0);
+      (regiones ? gananciasUtiles(alta) && gananciasUtiles(baja) : gananciasUtiles(activas));
 }
 void reiniciar() {
   controlador.reiniciar();
@@ -331,10 +405,15 @@ void reiniciar() {
   intervencion.configurar((ajustesAB.liberacion * 1000U),
       (ajustesAB.aumento / 1000.0f));
   observacionIniciada = false;
+  regionSeleccionada = false;
+  regionAlta = true;
+  ultimaMuestraRegionUs = 0;
+  const Ganancias &g = regiones ? alta : activas;
+  controlador.cambiarGanancias(g.kp, g.ki, g.kd);
   tiempoCalculoUs = calculos = dtMinimoUs = dtMaximoUs = calculoMaximoUs = omitidosMaximos = 0;
 }
 bool precargarArranque(float accion) {
-  return listoParaActuar() && activas.ki > 0 && controlador.precargarIntegral(accion);
+  return listoParaActuar() && (regiones ? alta.ki > 0 : activas.ki > 0) && controlador.precargarIntegral(accion);
 }
 bool anticipacionActiva() {
   if (!listoParaActuar() || !Referencia::disponible()) return false;
@@ -382,6 +461,26 @@ void actualizar() {
   const auto faseAB = intervencion.fase();
   const bool integrar = !actuando || !actuarAntibloqueo() ||
       (faseAB != Antibloqueo::Fase::Liberacion && faseAB != Antibloqueo::Fase::Retorno);
+  // Aplazar cambios de región mientras el antibloqueo conserva la integral.
+  if (actuando && regiones && integrar && valida && isfinite(l.rpm) &&
+      (!regionSeleccionada || l.instanteUs != ultimaMuestraRegionUs)) {
+    bool nuevaAlta = regionAlta;
+    if (!regionSeleccionada) nuevaAlta = l.rpm >= umbralRpm;
+    else if (regionAlta && l.rpm <= umbralRpm - bandaRpm) nuevaAlta = false;
+    else if (!regionAlta && l.rpm >= umbralRpm + bandaRpm) nuevaAlta = true;
+    ultimaMuestraRegionUs = l.instanteUs;
+    if (!regionSeleccionada || nuevaAlta != regionAlta) {
+      const Ganancias &g = nuevaAlta ? alta : baja;
+      if (!controlador.cambiarGanancias(g.kp, g.ki, g.kd)) {
+        Ensayos::fallarControl("PID_REGION_ERROR");
+        return;
+      }
+      regionAlta = nuevaAlta;
+      regionSeleccionada = true;
+      Registro::emitirEvento("PID_REGION_CAMBIO", regionAlta ? 1 : 0, micros());
+      Registro::emitirEvento("PID_REGION_RPM_X100", static_cast<int>(l.rpm * 100.0f + 0.5f), micros());
+    }
+  }
   const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, valida},
                                                   ahora, base, anticipado, integrar);
   if (calculado) {
@@ -447,7 +546,7 @@ const char *nombreEstado() {
     case PID::Estado::Inactivo: return "INACTIVO";
     case PID::Estado::SinConfigurar: return "SIN_CONFIGURAR";
     case PID::Estado::Valido:
-      return activas.kp == 0 && activas.ki == 0 && activas.kd == 0
+      return (regiones ? !gananciasUtiles(alta) || !gananciasUtiles(baja) : !gananciasUtiles(activas))
           ? "GANANCIAS_CERO" : (Ensayos::leerEstado() == Ensayos::Estado::Pid ? "CONTROLANDO" : "OBSERVACION");
     case PID::Estado::MedicionInvalida: return "MEDICION_INVALIDA";
     case PID::Estado::EntradaInvalida: return "ENTRADA_INVALIDA";

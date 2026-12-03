@@ -247,6 +247,7 @@ void iniciarEnsayo(Estado modo, int angulo, bool automatico = false) {
     Registro::emitirEvento("PID_MODELO_ANTICIPACION", anticipado ? 1 : 0, micros());
     Registro::emitirEvento("PID_BASE_INICIAL_X1000000", static_cast<int>(accionInicial * 1000000.0f + 0.5f), micros());
     ControlPID::informarGanancias();
+    ControlPID::informarRegiones();
     ControlPID::informarPeriodo();
     ControlPID::informarAntibloqueo();
     Registro::emitirEvento("PID_ANGULO_MINIMO", anguloMinimoEnsayo, micros());

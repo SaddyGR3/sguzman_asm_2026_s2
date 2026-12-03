@@ -181,7 +181,7 @@ El firmware configura pidAccionInicial en 0,55, equivalente a unos 34 grados. So
 
 ### Exponencial fisica de seis segundos
 
-El firmware acepta curva_lineal y curva_exponencial entre ensayos. La app de escritorio y el panel web permiten aplicarlas a ESP32 y actualizan la figura activa al recibir REFERENCIA_TIPO del dispositivo. La figura queda sin confirmar al conectar hasta recibir un evento, evitando asumir la configuracion de la placa. La seleccion se bloquea durante preparacion, descenso y ensayo. El coseno sigue solo en simulacion.
+El firmware acepta curva_lineal y curva_exponencial entre ensayos. La app de escritorio y el panel web ofrecen esas dos figuras y actualizan la figura activa al recibir REFERENCIA_TIPO del dispositivo. La figura queda sin confirmar al conectar hasta recibir un evento, evitando asumir la configuracion de la placa. La seleccion se bloquea durante preparacion, descenso y ensayo. Las capturas antiguas con coseno siguen siendo legibles.
 
 La exponencial normalizada usa forma dos tanto en Python como en C++, comienza en la velocidad inicial y termina en cero al completar la duracion. Antes el simulador usaba forma tres. Los registros incluyen REFERENCIA_TIPO, REFERENCIA_FORMA_X1000 y REFERENCIA_EXPONENCIAL_MS. El evaluador conserva el ultimo tipo confirmado previo al inicio y la forma para identificar cada corrida. Las capturas antiguas sin tipo se interpretan como lineales.
 

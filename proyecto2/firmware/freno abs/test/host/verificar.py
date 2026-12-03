@@ -174,6 +174,14 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
     ], check=True)
     for caso in ("valores", "invalidos", "uso", "preparacion", "descenso", "fijo", "pid"):
         subprocess.run([str(prueba_ganancias), caso], check=True)
+    prueba_regiones = trabajo / "pid_regiones"
+    subprocess.run([
+        "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(pruebas), "-I", str(proyecto / "include"),
+        *map(str, sorted((proyecto / "src").glob("*.cpp"))),
+        str(pruebas / "pid_regiones_test.cpp"), "-o", str(prueba_regiones),
+    ], check=True)
+    subprocess.run([str(prueba_regiones)], check=True)
     prueba_periodo = trabajo / "pid_periodo"
     subprocess.run([
         "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",

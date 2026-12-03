@@ -87,6 +87,14 @@ class SecuenciaIdentificacionTest(unittest.TestCase):
         self.assertEqual(self.r.fase, 'INTERRUMPIDA')
         self.assertEqual(self.ordenes.count('auto_fijo45'), 1)
 
+    def test_evento_del_sensor_tardio_no_interrumpe_la_ronda(self):
+        self.comenzar()
+        self.r.evento('MEDICION_PULSO_FUSIONADO', 30266, 9990)
+        self.assertTrue(self.r.activa)
+        self.assertEqual(self.r.epoca, 0)
+        self.r.evento('REINICIO', 1, 0)
+        self.assertEqual(self.r.fase, 'INTERRUMPIDA')
+
     def test_reposo_inferido_necesita_ultima_lectura_baja(self):
         self.comenzar();self.finalizar()
         self.r.ultima_rpm = 900

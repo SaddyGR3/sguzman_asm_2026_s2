@@ -13,7 +13,7 @@ import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from comparar_capturas import cargar_captura, comparar
+from comparar_capturas import cargar_captura, comparar, epocas
 from panel_frenado import Banco, DestinoCSV, validar_comando
 from registrar_ensayo import Registro, ENCABEZADO_DIAGNOSTICO
 
@@ -53,6 +53,12 @@ class PruebasComparacion(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.raiz = Path(self.temp.name)
+
+    def test_evento_del_sensor_fuera_de_orden_no_crea_otra_epoca(self):
+        filas = [dict(tiempo_ms=str(t), tipo='MEDICION_PULSO_FUSIONADO')
+                 for t in (110050, 110100, 110090, 110150, 0)]
+        self.assertEqual([epoca for epoca, _ in epocas(filas, eventos=True)],
+                         [0, 0, 0, 0, 1])
 
     def test_metricas_sobre_los_mismos_instantes_y_huecos_sin_cero(self):
         a = captura(self.raiz / 'A')

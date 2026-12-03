@@ -2,6 +2,8 @@
 
 La configuración vigente del disco usa **seis ventanas por vuelta**. La RPM validada usa seis intervalos de una vuelta completa; la cruda usa el último sector. El corte automático actual es a 1200 RPM y el ensayo empieza al bajar a 1100 RPM. En `configuracion.h` se conserva el perfil anterior de 1400/1300 RPM para seleccionarlo cuando el montaje alcance esas velocidades. El PID lineal usa una base de frenado calculada con la RPM y duración reales de cada ensayo; el filtro de seis ventanas admite hasta 1800 RPM para descartar pulsos demasiado rápidos. Algunas secciones de este documento registran filtros y pruebas históricos.
 
+El control PID por regiones está implementado y desactivado por defecto. La conmutación se comprobó físicamente; la mejora frente al PI fijo no fue repetible. Los comandos, la configuración candidata y los resultados se describen en [la guía de ganancias por regiones](../../documentos/GUIA_GANANCIAS_POR_REGIONES.md).
+
 ## Avance del plan
 
 Los pasos 1 a 6 incluyen ensayos fijos y PID con referencia lineal, diagnostico y conversion de la accion al servo. La actuacion PID y el control del motor estan deshabilitados por defecto y las ganancias siguen en cero. El control manual y el CSV historico se conservan.

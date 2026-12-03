@@ -17,6 +17,9 @@ CONFIGURACION = (
     'PID_ANGULO_MINIMO', 'PID_ANGULO_LIBERADO', 'PID_ANTICIPACION',
     'PID_MODELO_ANTICIPACION', 'PID_PRECARGA_X1000000', 'PID_BASE_INICIAL_X1000000',
     'PERFIL_INICIO_RPM',
+    'PID_REGION_MODO', 'PID_REGION_UMBRAL_RPM', 'PID_REGION_BANDA_RPM',
+    'PID_ALTA_KP_X1000000', 'PID_ALTA_KI_X1000000', 'PID_ALTA_KD_X1000000',
+    'PID_BAJA_KP_X1000000', 'PID_BAJA_KI_X1000000', 'PID_BAJA_KD_X1000000',
 ) + AB_CONFIGURACION
 RESUMEN = ('PID_CALCULOS', 'PID_DT_MIN_US', 'PID_DT_MAX_US', 'PID_CALCULO_MAX_US', 'PID_OMITIDOS')
 
@@ -47,9 +50,13 @@ def epocas(filas, eventos=False):
                 anterior = None
             yield epoca, fila
             continue
-        if anterior is not None and t < anterior:
+        # Un pulso del sensor puede registrarse unos milisegundos después de
+        # eventos más recientes; eso no significa que se reinició la placa.
+        if anterior is not None and t < anterior - 250:
             epoca += 1
-        anterior = t
+            anterior = t
+        else:
+            anterior = max(anterior, t) if anterior is not None else t
         yield epoca, fila
 
 
@@ -66,6 +73,7 @@ class Ensayo:
     final: str = 'SIN FINAL REGISTRADO'
     temporizacion: dict = field(default_factory=dict)
     filas: list = field(default_factory=list)
+    transiciones: list = field(default_factory=list)
 
     @property
     def identidad(self):
@@ -107,6 +115,11 @@ def cargar_captura(carpeta):
                 v = numero(e.get('valor'))
                 if math.isfinite(v):
                     activo.temporizacion[tipo] = int(v)
+            if tipo == 'PID_REGION_CAMBIO' and activo is not None:
+                v = numero(e.get('valor'))
+                t = numero(e.get('tiempo_ms'))
+                if v in (0, 1) and math.isfinite(t):
+                    activo.transiciones.append(dict(t_ms=t, alta=bool(v)))
             if tipo in ('ENSAYO_PID_INICIO', 'ENSAYO_FIJO_INICIO'):
                 activo = None
                 if tipo == 'ENSAYO_PID_INICIO':
@@ -145,7 +158,8 @@ def cargar_captura(carpeta):
                 valida = (d.get('estado_medicion') == 'RECIENTE' and not rechazada_pid
                           and math.isfinite(rpm) and math.isfinite(referencia))
                 ensayo.filas.append(dict(t=tiempo, rpm=rpm if valida else math.nan,
-                    referencia=referencia, valida=valida))
+                    referencia=referencia, valida=valida,
+                    accion=numero(d.get('u_aplicada'))))
         for ensayo in ensayos:
             if ensayo.filas:
                 if any(b['t'] <= a['t'] for a, b in zip(ensayo.filas, ensayo.filas[1:])):

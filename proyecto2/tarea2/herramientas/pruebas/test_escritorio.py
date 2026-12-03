@@ -303,7 +303,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.ganancias_pid['kp'].setValue(.02)
         ventana.conectar()
         self.esperar(lambda: not ventana._trabajos)
-        self.assertEqual(banco.ordenes, ['ganancias', 'perfil', 'periodo_pid', 'antibloqueo'])
+        self.assertEqual(banco.ordenes, ['ganancias', 'regiones', 'perfil', 'periodo_pid', 'antibloqueo'])
         self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
 
     def test_ganancias_parser_estado_y_csv(self):
@@ -366,7 +366,7 @@ class PruebasEscritorio(unittest.TestCase):
                 self.esperar(lambda: banco.estado_actual()['periodo_pid_us'] == 50000)
                 self.esperar(lambda: banco.estado_actual()['antibloqueo'] is not None)
                 self.assertEqual(banco.estado_actual()['antibloqueo']['modo'], 1)
-                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n', b'periodo_pid\n', b'antibloqueo\n'])
+                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'regiones\n', b'perfil\n', b'periodo_pid\n', b'antibloqueo\n'])
                 # Los valores provienen de los eventos de la placa y se guardan en la captura.
                 banco.desconectar()
                 archivo = Path(banco.carpeta) / 'eventos_1.csv'
@@ -447,7 +447,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.actualizar()
         self.assertTrue(ventana.curva.isEnabled())
         self.assertTrue(ventana.boton_curva.isEnabled())
-        self.assertFalse(ventana.curva.model().item(ventana.curva.findData('coseno')).isEnabled())
+        self.assertEqual(ventana.curva.findData('coseno'), -1)
         ventana.curva.setCurrentIndex(ventana.curva.findData('exponencial'))
         ventana.boton_curva.click()
         self.assertEqual(banco.ordenes[-1], 'curva_exponencial')

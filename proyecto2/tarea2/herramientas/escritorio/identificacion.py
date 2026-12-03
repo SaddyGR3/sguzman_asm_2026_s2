@@ -15,6 +15,9 @@ from .comparacion import GraficaComparacion
 from .graficas import AZUL, NARANJA
 
 
+VENTANAS_MONTAJE = 6
+
+
 class VentanaIdentificacion(QDialog):
     def __init__(self, padre, carpeta_inicial):
         super().__init__(padre)
@@ -55,11 +58,6 @@ class VentanaIdentificacion(QDialog):
             fila.addWidget(w)
         raiz.addLayout(fila)
         fila = QHBoxLayout()
-        self.marcas = QComboBox()
-        for texto, valor in [('Sin confirmar', None), ('1 ventana', 1), ('2 ventanas', 2), ('6 ventanas', 6)]:
-            self.marcas.addItem(texto, valor)
-        fila.addWidget(QLabel('Ventanas en capturas antiguas'))
-        fila.addWidget(self.marcas)
         self.minimo, self.maximo, self.inicio = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
         for control, valor, limite in ((self.minimo, 150, 10000), (self.maximo, 1300, 10000), (self.inicio, .5, 300)):
             control.setRange(0, limite)
@@ -68,8 +66,8 @@ class VentanaIdentificacion(QDialog):
             fila.addWidget(QLabel(texto))
             fila.addWidget(control)
         raiz.addLayout(fila)
-        nota = QLabel('El dato manual solo se aplica donde falta el registro de ventanas. '
-            'Revisa juntas capturas antiguas del mismo montaje y pulsa Volver a revisar al cambiar los filtros.')
+        nota = QLabel('En capturas antiguas sin ese dato se usan 6 ventanas por vuelta de este montaje. '
+            'Pulsa Volver a revisar al cambiar los filtros.')
         nota.setWordWrap(True)
         raiz.addWidget(nota)
         self.estado = QLabel('Sin capturas cargadas.')
@@ -94,7 +92,6 @@ class VentanaIdentificacion(QDialog):
         self.grafica = GraficaComparacion('Mediciones únicas del tramo · RPM', [('rpm', AZUL, 'RPM medidas')])
         raiz.addWidget(self.grafica, 1)
         self._crear_modelo()
-        self.marcas.currentIndexChanged.connect(self.filtros_modificados)
         for control in (self.minimo, self.maximo, self.inicio):
             control.valueChanged.connect(self.filtros_modificados)
 
@@ -124,12 +121,12 @@ class VentanaIdentificacion(QDialog):
         if not self.carpetas:
             return
         carpetas = list(self.carpetas)
-        opciones = dict(marcas_antiguas=self.marcas.currentData(),
+        opciones = dict(marcas_antiguas=VENTANAS_MONTAJE,
             banda=(self.minimo.value(), self.maximo.value()), inicio_minimo=self.inicio.value())
         self.limpiar_modelo()
         self._ocupar_modelo(True)
         self.estado.setText('Revisando capturas…')
-        for boton in (self.abrir, self.releer, self.limpiar, self.marcas, self.minimo, self.maximo, self.inicio):
+        for boton in (self.abrir, self.releer, self.limpiar, self.minimo, self.maximo, self.inicio):
             boton.setEnabled(False)
 
         def leer():
@@ -149,7 +146,7 @@ class VentanaIdentificacion(QDialog):
         self.revision_pendiente = False
         self.revisiones, errores = resultado
         self.usos = []
-        for boton in (self.abrir, self.releer, self.limpiar, self.marcas, self.minimo, self.maximo, self.inicio):
+        for boton in (self.abrir, self.releer, self.limpiar, self.minimo, self.maximo, self.inicio):
             boton.setEnabled(True)
         self.tabla.setRowCount(0)
         for e in self.revisiones:
@@ -289,7 +286,7 @@ class VentanaIdentificacion(QDialog):
     def _ocupar_modelo(self, ocupado):
         self._ocupacion_modelo = ocupado
         for control in (self.ajustar, self.angulo_libre, self.angulo_freno, self.tabla, self.abrir,
-                self.releer, self.limpiar, self.marcas, self.minimo, self.maximo, self.inicio):
+                self.releer, self.limpiar, self.minimo, self.maximo, self.inicio):
             control.setEnabled(not ocupado)
         self._controles_resultados()
 
@@ -333,7 +330,7 @@ class VentanaIdentificacion(QDialog):
             frenos_ajuste=grupos['freno_ajuste'], freno_reservado=grupos['freno_reservada'][0],
             angulo_libre=self.angulo_libre.value(), angulo_freno=self.angulo_freno.value())
         self._ocupar_modelo(True)
-        for control in (self.abrir, self.releer, self.limpiar, self.marcas, self.minimo, self.maximo, self.inicio):
+        for control in (self.abrir, self.releer, self.limpiar, self.minimo, self.maximo, self.inicio):
             control.setEnabled(False)
         self.resumen_modelo.setPlainText('Ajustando el modelo con las cuatro corridas seleccionadas…')
 
@@ -347,7 +344,7 @@ class VentanaIdentificacion(QDialog):
 
     def mostrar_modelo(self, salida):
         self._ocupar_modelo(False)
-        for control in (self.abrir, self.releer, self.limpiar, self.marcas, self.minimo, self.maximo, self.inicio):
+        for control in (self.abrir, self.releer, self.limpiar, self.minimo, self.maximo, self.inicio):
             control.setEnabled(True)
         self.resultado, error = salida
         if error:
@@ -468,7 +465,7 @@ class VentanaIdentificacion(QDialog):
         self.cargar_ronda.setEnabled(ronda.get('fase') == 'COMPLETADA' and not trabajando and not activa and not otra)
         for control in (self.duracion_libre, self.duracion_freno, self.perfil_ronda):
             control.setEnabled(not activa and not trabajando)
-        for control in (self.abrir, self.releer, self.limpiar, self.marcas, self.minimo, self.maximo,
+        for control in (self.abrir, self.releer, self.limpiar, self.minimo, self.maximo,
                         self.inicio, self.ajustar, self.angulo_libre, self.angulo_freno, self.tabla):
             control.setEnabled(not activa and not trabajando and (control is not self.releer or bool(self.carpetas)))
         fase = ronda.get('fase', 'SIN RONDA')
@@ -495,7 +492,7 @@ class VentanaIdentificacion(QDialog):
             return
         self.ronda_vista = ronda['id']
         carpeta = Path(estado['carpeta'])
-        opciones = dict(marcas_antiguas=None, banda=(self.minimo.value(), self.maximo.value()),
+        opciones = dict(marcas_antiguas=VENTANAS_MONTAJE, banda=(self.minimo.value(), self.maximo.value()),
             inicio_minimo=self.inicio.value())
         self.estado_capturas.setText('Leyendo las seis corridas y sus condiciones…')
         self.angulo_libre.setValue(45)
@@ -650,9 +647,6 @@ class VentanaIdentificacion(QDialog):
                 control.blockSignals(True)
                 control.setValue(valor)
                 control.blockSignals(False)
-            self.marcas.blockSignals(True)
-            self.marcas.setCurrentIndex(self.marcas.findData(seleccion['marcas_antiguas']))
-            self.marcas.blockSignals(False)
         self.angulo_libre.setValue(resultado['angulo_libre'])
         self.angulo_freno.setValue(resultado['angulo_freno'])
         for uso, corrida in zip(self.usos, resultado['corridas']):

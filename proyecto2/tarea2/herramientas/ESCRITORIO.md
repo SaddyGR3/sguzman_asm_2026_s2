@@ -26,13 +26,13 @@ En GNOME, si el esquema local de `xsettings` carece de la clave `antialiasing`, 
 4. Pulsa Consultar estado. Las órdenes y respuestas aparecen en Eventos y órdenes.
 5. Elige duración y ángulo, por ejemplo seis segundos y 30 grados, y pulsa Iniciar ciclo fijo. Con el firmware actualizado, el motor corta a 1400 RPM y el freno inicia al bajar a 1300 RPM. La referencia lineal o exponencial se escala con las RPM medidas en ese instante.
 
-Los botones Encender motor y Apagar motor están en Control manual y calibración. Se conserva el campo para otros comandos y el diagnóstico GPIO34. El ensayo automático mantiene el rango de 15 a 45 grados y la calibración manual conserva de 0 a 90 grados. Las ganancias físicas permanecen en el firmware, sin cambiarlas desde esta ventana.
+Los botones Encender motor y Apagar motor están en Control manual y calibración. Se conserva el campo para otros comandos y el diagnóstico GPIO34. El ensayo automático mantiene el rango de 15 a 45 grados y la calibración manual conserva de 0 a 90 grados. Las ganancias físicas se configuran desde **Ganancias PID** o **Ganancias por regiones** entre ensayos y requieren confirmación de la ESP32.
 
 ## Probar sin maqueta
 
 Selecciona Simulación e Iniciar simulación. También puedes abrir directamente esa fuente con `python3 banco_frenado.py --simulacion`. Esta opción conecta la planta ficticia, pero no inicia el motor de la maqueta.
 
-Se mantienen los controles de RPM objetivo y ganancias de ejemplo, las referencias lineal, exponencial normalizada y coseno, el ciclo libre, el fijo y el PID simulado. Las referencias fisicas disponibles son lineal y exponencial normalizada. Seleccionar una y pulsar Aplicar figura entre ensayos. El coseno queda solo para simulacion. La figura activa se muestra y su selección se bloquea durante el ensayo.
+Se mantienen los controles de RPM objetivo y ganancias de ejemplo, las referencias lineal y exponencial normalizada, el ciclo libre, el fijo y el PID simulado. Selecciona una de las dos figuras y pulsa Aplicar figura entre ensayos. La figura activa se muestra y su selección se bloquea durante el ensayo. Las capturas antiguas con coseno todavía se pueden leer.
 
 ## Gráficas y diagnóstico
 
@@ -57,6 +57,12 @@ Las aperturas y cierres de fuente, la búsqueda USB y la compilación de la simu
 ## Verificación
 
 Las pruebas de escritorio usan Qt fuera de pantalla y puertos simulados. Comprueban el ciclo completo de la planta ficticia, CSV con descenso libre, exportación PNG, pausa, selección de puerto, recuperación de errores y confirmación de cancelación. No certifican una nueva prueba física del motor o del sensor.
+
+## Ganancias por regiones de velocidad
+
+En **Ganancias por regiones**, ajustar umbral, histéresis y Kp/Ki/Kd de velocidad alta y baja con la ESP32 conectada y el ensayo detenido. **Guardar regiones** desactiva el modo regional, envía los ocho valores y deja visibles las confirmaciones de la placa. Cuando coincidan con los campos, pulsar **Activar regiones**. **Usar ganancias fijas** vuelve al juego Kp/Ki/Kd de **Ganancias PID**. La selección regional no se aplica a la simulación.
+
+La primera configuración muestra el preset experimental de 800 ± 50 RPM: alta 0,005/0,004/0 y baja 0,005/0,008/0 (Kp/Ki/Kd). La sintonía, las corridas físicas y sus límites están descritos en [la guía de ganancias por regiones](../../documentos/GUIA_GANANCIAS_POR_REGIONES.md).
 
 ## Comparar periodos de cálculo del PID
 
@@ -107,7 +113,7 @@ Esta primera versión prepara ensayos de giro libre y frenado con ángulo fijo. 
 
 Los filtros iniciales conservan mediciones entre 150 y 1300 RPM cuyos intervalos comiencen después de 0,5 s. Son límites de trabajo modificables, no una banda física certificada. Cambia los filtros y pulsa **Volver a revisar**. Se necesitan al menos tres mediciones únicas para superar esta revisión mínima. Esto no garantiza que haya suficiente información para identificar un buen modelo.
 
-Las capturas nuevas declaran las ventanas por vuelta y cuántos intervalos promedia cada medición. Si una captura antigua no registra ventanas, queda pendiente hasta introducir el dato en **Ventanas en capturas antiguas**. Esa selección solo se aplica a registros sin el dato y a todas las carpetas cargadas. Revisa juntas únicamente capturas antiguas cuyo montaje conozcas. El formato antiguo sin MEDICION_INTERVALOS se interpreta como un intervalo entre marcas, siguiendo el lector MATLAB existente. No se deduce la configuración probando cuál produce un resultado favorable.
+Las capturas nuevas declaran las ventanas por vuelta y cuántos intervalos promedia cada medición. Si una captura antigua no registra las ventanas, el lector de esta ventana usa las 6 ventanas por vuelta del montaje actual y lo indica en los avisos. El dato registrado en una captura tiene prioridad. El formato antiguo sin MEDICION_INTERVALOS se interpreta como un intervalo entre marcas, siguiendo el lector MATLAB existente.
 
 Cada medición conserva el periodo observado y el inicio, final y centro de su ventana temporal. Se eliminan las repeticiones de un mismo contador de pulsos y se comprueba su coherencia. Las RPM no se interpolan ni se reemplazan las mediciones inválidas por cero. Los ensayos y reinicios se mantienen separados.
 
