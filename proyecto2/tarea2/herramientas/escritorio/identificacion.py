@@ -8,11 +8,13 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
     QHBoxLayout, QHeaderView, QGroupBox, QLabel, QPlainTextEdit, QPushButton, QTableWidget,
     QTableWidgetItem, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
+from catalogo_capturas import resolver_carpeta_captura
 from identificar_capturas import revisar_captura
 from modelo_identificacion import ajustar_modelo, comprobar_modelo, recuperar_ensayo
 from resultados_identificacion import guardar_resultado, cargar_resultado
 from .comparacion import GraficaComparacion
 from .graficas import AZUL, NARANJA
+from .selector_capturas import elegir_captura
 
 
 VENTANAS_MONTAJE = 6
@@ -35,6 +37,7 @@ class VentanaIdentificacion(QDialog):
         self.resize(1100, 850)
         marco = QVBoxLayout(self)
         self.pestanas = QTabWidget()
+        self.pestanas.setObjectName('pestanasHerramienta')
         marco.addWidget(self.pestanas)
         capturas = QWidget()
         desplazamiento = QScrollArea()
@@ -79,7 +82,6 @@ class VentanaIdentificacion(QDialog):
         self.tabla.setHorizontalHeaderLabels(['Captura / archivo', 'Ensayo / época', 'Tipo', 'Ángulo', 'Inicio · RPM', 'Duración · s', 'Mediciones', 'Revisión', 'Uso'])
         self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.tabla.setStyleSheet('QTableWidget { selection-color: #18243b; }')
         self.tabla.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.tabla.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -96,7 +98,7 @@ class VentanaIdentificacion(QDialog):
             control.valueChanged.connect(self.filtros_modificados)
 
     def seleccionar(self):
-        carpeta = QFileDialog.getExistingDirectory(self, 'Agregar capturas', self.carpeta_inicial)
+        carpeta = elegir_captura(self, 'Agregar capturas', self.carpeta_inicial or '.')
         if carpeta:
             self.agregar_carpeta(carpeta)
 
@@ -104,6 +106,7 @@ class VentanaIdentificacion(QDialog):
         ruta = Path(carpeta).resolve()
         candidatas = [ruta] if any(ruta.glob('eventos_*.csv')) else [p for p in sorted(ruta.iterdir())
             if p.is_dir() and any(p.glob('eventos_*.csv'))]
+        self.carpetas = list(dict.fromkeys(map(resolver_carpeta_captura, self.carpetas)))
         for p in candidatas:
             if p not in self.carpetas:
                 self.carpetas.append(p)

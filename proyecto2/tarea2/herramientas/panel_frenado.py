@@ -23,11 +23,13 @@ import time
 import webbrowser
 from zoneinfo import ZoneInfo
 
+from catalogo_capturas import nombre_automatico
 from registrar_ensayo import Registro, ENCABEZADO, ENCABEZADO_DIAGNOSTICO
 from panel.simulacion import Simulacion
 from panel.referencias import CURVAS
 from panel.presentacion import velocidad_para_pantalla
 from ronda_periodos import RondaPeriodos
+from ronda_regiones import RondaRegiones, CAMPOS_REGIONES
 from antibloqueo_panel import Confirmacion, comandos as comandos_ab, validar as validar_ab, describir as describir_ab, CAMPOS as CAMPOS_AB
 from ronda_identificacion import RondaIdentificacion
 
@@ -152,6 +154,7 @@ class Banco:
         self.cancelacion_ronda_pendiente=False
         self.ronda=RondaPeriodos(self._enviar_ronda,self._guardar_ronda)
         self.identificacion=RondaIdentificacion(self._enviar_ronda,self._guardar_ronda)
+        self.ronda_regiones = RondaRegiones(self._enviar_ronda, self._guardar_ronda)
 
     def _enviar_ronda(self, comando):
         if comando == 'cancelar':
@@ -161,8 +164,18 @@ class Banco:
                 except queue.Empty: break
         self.ordenes.put_nowait(comando)
 
+    def _rondas(self):
+        return self.ronda, self.identificacion, self.ronda_regiones
+
+    def _ronda_activa(self):
+        return any(ronda.activa for ronda in self._rondas())
+
+    def _abortar_rondas(self, motivo):
+        for ronda in self._rondas():
+            ronda.abortar(motivo)
+
     def _guardar_ronda(self, estado):
-        prefijo = 'ronda_identificacion_' if estado.get('tipo') == 'identificacion' else 'ronda_periodos_'
+        prefijo = f"ronda_{estado.get('tipo', 'periodos')}_"
         ruta = Path(self.carpeta) / (prefijo + estado['id'] + '.json')
         temporal = ruta.with_suffix('.tmp')
         temporal.write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -173,7 +186,7 @@ class Banco:
         with self.lock:
             if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive() or self.detener.is_set()):
                 raise ValueError('Conecta la ESP32 para configurar el antibloqueo.')
-            if self.ronda.activa or self.identificacion.activa or self.ultimo.get('modo') in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'):
+            if self._ronda_activa() or self.ultimo.get('modo') in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'):
                 raise ValueError('Configura el antibloqueo entre ensayos.')
             if self.ab_pendiente or not self.ordenes.empty():
                 raise ValueError('Espera las confirmaciones de las órdenes pendientes.')
@@ -226,46 +239,67 @@ class Banco:
             titulo, detalle = describir_ab(tipo, valor)
             self.ab_resumen['ultimo'] = titulo + ' · ' + detalle
 
+    def _configuracion_ronda_pid(self, opciones):
+        if self.pert_armada or self.pert_pendiente is not None or self.pert_rechazada:
+            raise ValueError('Desarma la perturbación antes de la ronda PID.')
+        if self.ab_pendiente or self.ab_error:
+            raise ValueError('Confirma la configuración del antibloqueo antes de iniciar una ronda.')
+        if self._ronda_activa():
+            raise ValueError('Ya hay una ronda en curso.')
+        if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
+                or self.detener.is_set()):
+            raise ValueError('Conecta la ESP32 para ejecutar la ronda.')
+        if (self.diagnosticado is None or time.monotonic() - self.diagnosticado > 1
+                or self.ultimo.get('modo') not in ('REPOSO', 'FINALIZADO', 'CANCELADO')
+                or self.ultimo.get('motor_encendido') != 0 or self.sensor.get('activo')):
+            raise ValueError('La ronda requiere diagnóstico reciente, ensayo detenido, motor apagado y diagnóstico GPIO desactivado.')
+        if not self.ordenes.empty():
+            raise ValueError('Hay órdenes pendientes. Espera sus confirmaciones antes de iniciar la ronda.')
+        if self.periodo_pid_us not in (20000, 50000) or self.perfil_inicio_rpm not in (1100, 1300):
+            raise ValueError('Espera la confirmación de periodo y perfil de la ESP32.')
+        if set(self.ganancias_pid) != {'kp', 'ki', 'kd'}:
+            raise ValueError('Espera la confirmación de las tres ganancias PID.')
+        if not any(self.ganancias_pid.values()):
+            raise ValueError('Se necesitan ganancias PID activas para la ronda.')
+        c = dict(self.ganancias_pid, perfil_rpm=self.perfil_inicio_rpm,
+                 curva=opciones.get('curva'), duracion_ms=opciones.get('duracion_ms'),
+                 antibloqueo=self.antibloqueo)
+        if c['curva'] not in ('lineal', 'exponencial') or type(c['duracion_ms']) is not int or not 1000 <= c['duracion_ms'] <= 30000:
+            raise ValueError('Selecciona una curva física y una duración de 1 a 30 segundos.')
+        return c
+
     def iniciar_ronda(self, opciones):
         with self.lock:
-            if self.pert_armada or self.pert_pendiente is not None or self.pert_rechazada:
-                raise ValueError('Desarma la perturbación antes de la ronda de periodos.')
-            if self.ab_pendiente or self.ab_error:
-                raise ValueError('Confirma la configuración del antibloqueo antes de iniciar una ronda.')
-            if self.ronda.activa or self.identificacion.activa:
-                raise ValueError('Ya hay una ronda en curso.')
-            if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
-                    or self.detener.is_set()):
-                raise ValueError('Conecta la ESP32 para ejecutar la ronda.')
-            if (self.diagnosticado is None or time.monotonic() - self.diagnosticado > 1
-                    or self.ultimo.get('modo') not in ('REPOSO', 'FINALIZADO', 'CANCELADO')
-                    or self.ultimo.get('motor_encendido') != 0 or self.sensor.get('activo')):
-                raise ValueError('La ronda requiere diagnóstico reciente, ensayo detenido, motor apagado y diagnóstico GPIO desactivado.')
-            if not self.ordenes.empty():
-                raise ValueError('Hay órdenes pendientes. Espera sus confirmaciones antes de iniciar la ronda.')
-            if self.periodo_pid_us not in (20000, 50000) or self.perfil_inicio_rpm not in (1100, 1300):
-                raise ValueError('Espera la confirmación de periodo y perfil de la ESP32.')
-            if set(self.ganancias_pid) != {'kp', 'ki', 'kd'}:
-                raise ValueError('Espera la confirmación de las tres ganancias PID.')
-            if not any(self.ganancias_pid.values()):
-                raise ValueError('Se necesitan ganancias PID activas para la ronda.')
+            c = self._configuracion_ronda_pid(opciones)
             if self.regiones_pid.get('modo') == 1:
                 raise ValueError('La ronda de periodos requiere region_off antes de iniciar.')
-            c = dict(self.ganancias_pid, perfil_rpm=self.perfil_inicio_rpm,
-                     curva=opciones.get('curva'), duracion_ms=opciones.get('duracion_ms'),
-                     antibloqueo=self.antibloqueo)
-            if c['curva'] not in ('lineal', 'exponencial') or type(c['duracion_ms']) is not int or not 1000 <= c['duracion_ms'] <= 30000:
-                raise ValueError('Selecciona una curva física y una duración de 1 a 30 segundos.')
             self.ronda.iniciar(ahora().strftime('%Y%m%d_%H%M%S_%f'), c)
             if not self.ronda.activa:
                 raise OSError(self.ronda.motivo)
             self.evento('Ronda iniciada · 20 ms y después 50 ms')
 
+    def iniciar_ronda_regiones(self, opciones):
+        with self.lock:
+            config = self._configuracion_ronda_pid(opciones)
+            regiones = self.regiones_pid
+            if regiones.get('modo') not in (0, 1) or any(k not in regiones for k in CAMPOS_REGIONES):
+                raise ValueError('Espera la confirmación de los parámetros de ambas regiones.')
+            for zona in ('alta', 'baja'):
+                if not any(regiones[f'{zona}_{ganancia}'] > 0 for ganancia in ('kp', 'ki', 'kd')):
+                    raise ValueError('Configura al menos una ganancia positiva en cada región.')
+            if (self.antibloqueo or {}).get('modo') not in (0, 1):
+                raise ValueError('Confirma el antibloqueo en Desactivado o Solo observar para comparar las ganancias.')
+            config.update(periodo_ms=self.periodo_pid_us // 1000, regiones=dict(regiones))
+            self.ronda_regiones.iniciar(ahora().strftime('%Y%m%d_%H%M%S_%f'), config)
+            if not self.ronda_regiones.activa:
+                raise OSError(self.ronda_regiones.motivo)
+            self.evento('Ronda de ganancias iniciada · tres pares fijo y regional')
+
     def iniciar_identificacion(self, opciones):
         with self.lock:
             if self.ab_pendiente or self.ab_error:
                 raise ValueError('Confirma la configuración del antibloqueo antes de iniciar una ronda.')
-            if self.ronda.activa or self.identificacion.activa:
+            if self._ronda_activa():
                 raise ValueError('Ya hay una ronda en curso.')
             if (self.fuente != 'ESP32' or not self.hilo or not self.hilo.is_alive()
                     or self.detener.is_set()):
@@ -423,8 +457,8 @@ class Banco:
                         else: self.intervalos_medicion=valor
                 self.evento(' · '.join(fila))
                 self._evento_ensayo(fila[1], fila[2])
-                self.ronda.evento(fila[1], fila[2], fila[0])
-                self.identificacion.evento(fila[1], fila[2], fila[0])
+                for ronda in self._rondas():
+                    ronda.evento(fila[1], fila[2], fila[0])
                 return
             if tipo=='datos':
                 self.angulo=int(fila[2])
@@ -444,8 +478,8 @@ class Banco:
             d.update(velocidad_para_pantalla(d))
             self.ultimo=d
             self.historia.append(d.copy())
-            self.ronda.diagnostico(d)
-            self.identificacion.diagnostico(d)
+            for ronda in self._rondas():
+                ronda.diagnostico(d)
 
     def recibir_sensor(self,linea,archivo):
         """Valida cambios GPIO independientes de las muestras de RPM a 10 Hz."""
@@ -503,7 +537,7 @@ class Banco:
                 pert_rechazada=self.pert_rechazada,
                 pert_espera=None if self.pert_pendiente is None else time.monotonic()-self.pert_pendiente,
                 resumen_ensayo=self.resumen_ensayo,ronda_periodos=self.ronda.estado(),
-                ronda_identificacion=self.identificacion.estado(),
+                ronda_identificacion=self.identificacion.estado(),ronda_regiones=self.ronda_regiones.estado(),
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
                 eventos=self.eventos,marcas_grafica=self.marcas_grafica,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
@@ -527,9 +561,11 @@ class Banco:
                 if not isinstance(nombre,str) or not nombre or len(nombre)>200: raise ValueError('Indica un puerto serial')
                 puerto=serial.Serial(nombre,115200,timeout=.1,write_timeout=.5,exclusive=True)
             try:
-                carpeta=self.salida/('simuladas' if simulador else 'reales')/ahora().strftime('%Y%m%d_%H%M%S_%f')
+                fecha = ahora()
+                nombre_carpeta = fecha.strftime('%Y%m%d_%H%M%S_%f')
+                carpeta = self.salida / ('simuladas' if simulador else 'reales') / nombre_carpeta
                 carpeta.mkdir(parents=True,exist_ok=False)
-                meta=dict(fuente=fuente,interfaz=opciones.get('interfaz','panel'),curva_inicial=curva if simulador else None,codigos_referencia=CURVAS,fecha=ahora().isoformat(),
+                meta=dict(fuente=fuente,interfaz=opciones.get('interfaz','panel'),curva_inicial=curva if simulador else None,codigos_referencia=CURVAS,fecha=fecha.isoformat(),
                     puerto=opciones.get('puerto') if puerto else None,
                     parametros=simulador.parametros if simulador else None,
                     modelo='dRPM/dt = -0.05*RPM - 300*u; retardo servo 0.12 s' if simulador else None,
@@ -567,6 +603,7 @@ class Banco:
                 self.cancelacion_ronda_pendiente=False
                 self.ronda=RondaPeriodos(self._enviar_ronda,self._guardar_ronda)
                 self.identificacion=RondaIdentificacion(self._enviar_ronda,self._guardar_ronda)
+                self.ronda_regiones = RondaRegiones(self._enviar_ronda, self._guardar_ronda)
                 self.detener=threading.Event(); self.ordenes=queue.Queue(maxsize=64)
                 self.hilo=threading.Thread(target=self.ejecutar,args=(carpeta,puerto,simulador),daemon=True)
                 self.hilo.start()
@@ -613,8 +650,7 @@ class Banco:
                         if self.recibir_sensor(linea,sensor): continue
                         if not simulador and linea.startswith('#READY'):
                             with self.lock:
-                                self.ronda.abortar('La ESP32 se reinició durante la ronda.')
-                                self.identificacion.abortar('La ESP32 se reinició durante la ronda.')
+                                self._abortar_rondas('La ESP32 se reinició durante la ronda.')
                             # Abrir USB puede reiniciar la placa: consultar otra vez tras su arranque.
                             with self.lock:
                                 self._evento_antibloqueo(['-1', 'REINICIO', '1'])
@@ -637,15 +673,14 @@ class Banco:
                         if linea.startswith(('#ESTADO,','#READY','#HELP')): self.evento(linea)
                         registro.procesar(linea)
                     with self.lock:
-                        self.ronda.actualizar()
-                        self.identificacion.actualizar()
+                        for ronda in self._rondas():
+                            ronda.actualizar()
         except Exception as exc:
             with self.lock: self.error=str(exc)
             self.evento('Error de captura · '+str(exc))
         finally:
             with self.lock:
-                self.ronda.abortar('La captura o la conexión se cerró durante la ronda.')
-                self.identificacion.abortar('La captura o la conexión se cerró durante la ronda.')
+                self._abortar_rondas('La captura o la conexión se cerró durante la ronda.')
             if puerto:
                 if self.cancelacion_ronda_pendiente:
                     try:
@@ -656,7 +691,15 @@ class Banco:
                         self.evento('No se pudo confirmar el envío de cancelación de la ronda.')
                 puerto.close()
             if simulador: simulador.cerrar()
+            try:
+                destino = carpeta.with_name(nombre_automatico(carpeta))
+                if destino.exists():
+                    raise FileExistsError(f'Ya existe {destino.name}')
+                carpeta = carpeta.rename(destino)
+            except (OSError, UnicodeError, ValueError) as exc:
+                self.evento(f'Captura guardada con su nombre provisional · {exc}')
             with self.lock:
+                self.carpeta = str(carpeta)
                 self.estado='DESCONECTADO'; self.simulador=None
                 self.antibloqueo = self.confirmacion_antibloqueo = None
                 self._bloque_ab = Confirmacion()
@@ -667,12 +710,13 @@ class Banco:
     def enviar(self,comando):
         with self.lock:
             if not self.hilo or not self.hilo.is_alive() or self.detener.is_set(): raise ValueError('No hay fuente conectada')
-            if self.ronda.activa or self.identificacion.activa:
+            if self._ronda_activa():
                 if comando in ('cancelar', 'motor_off'):
-                    self.ronda.abortar('Ronda cancelada por el operador.')
-                    self.identificacion.abortar('Ronda cancelada por el operador.')
+                    self._abortar_rondas('Ronda cancelada por el operador.')
                     return
-                if comando not in ('estado', 'ganancias', 'regiones', 'perfil', 'periodo_pid', 'antibloqueo', '?', 'v'):
+                consultas = ('estado', '?', 'v') if self.ronda_regiones.activa else (
+                    'estado', 'ganancias', 'regiones', 'perfil', 'periodo_pid', 'antibloqueo', '?', 'v')
+                if comando not in consultas:
                     raise ValueError('Hay una ronda en curso. Cancélala antes de modificar el ensayo.')
             es_pulso = isinstance(comando, str) and comando.startswith('pert')
             if es_pulso:
@@ -718,8 +762,7 @@ class Banco:
     def desconectar(self):
         with self.operacion:
             with self.lock:
-                self.ronda.abortar('Se solicitó desconectar durante la ronda.')
-                self.identificacion.abortar('Se solicitó desconectar durante la ronda.')
+                self._abortar_rondas('Se solicitó desconectar durante la ronda.')
             self.detener.set()
             if self.hilo:
                 self.hilo.join(timeout=3)

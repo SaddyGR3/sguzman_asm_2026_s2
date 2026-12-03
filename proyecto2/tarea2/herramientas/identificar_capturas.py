@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 
 from comparar_capturas import leer_csv, numero
+from catalogo_capturas import resolver_carpeta_captura
 
 
 @dataclass
@@ -58,7 +59,7 @@ def _epocas(filas):
 
 def revisar_captura(carpeta, marcas_antiguas=None, banda=(150, 1300), inicio_minimo=.5):
     """Devuelve también ensayos rechazados con sus motivos. No infiere marcas antiguas."""
-    carpeta = Path(carpeta)
+    carpeta = resolver_carpeta_captura(carpeta)
     if not (len(banda) == 2 and all(math.isfinite(x) for x in banda)
             and 0 <= banda[0] < banda[1] and math.isfinite(inicio_minimo) and inicio_minimo >= 0):
         raise ValueError('Revisa la banda de RPM y el inicio del tramo.')

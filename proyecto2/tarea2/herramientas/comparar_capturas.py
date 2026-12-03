@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
+from catalogo_capturas import resolver_carpeta_captura
 
 AB_CONFIGURACION = tuple('AB_CFG_' + k for k in ('MODO', 'VENTANA', 'TOLERANCIA', 'CONFIRMACION', 'HUECO', 'EXCESO', 'MINIMA', 'LIBERACION', 'AUMENTO'))
 
@@ -87,7 +88,7 @@ class Ensayo:
 
 
 def cargar_captura(carpeta):
-    carpeta = Path(carpeta)
+    carpeta = resolver_carpeta_captura(carpeta)
     if not carpeta.is_dir():
         raise ValueError('Selecciona una carpeta de captura.')
     meta = carpeta / 'metadatos.json'

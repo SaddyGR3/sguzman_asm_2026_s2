@@ -198,6 +198,37 @@ class PuertoRonda:
     def close(self): pass
 
 
+class PuertoRegiones(PuertoRonda):
+    def __init__(self):
+        super().__init__()
+        self.regional = 0
+        self.modos_ensayados = []
+
+    def informar_regiones(self):
+        self.evento('PID_REGION_MODO', self.regional)
+        self.evento('PID_REGION_UMBRAL_RPM', 800)
+        self.evento('PID_REGION_BANDA_RPM', 50)
+        for zona in ('ALTA', 'BAJA'):
+            for ganancia, valor in (('KP', 5000), ('KI', 8000 if zona == 'BAJA' else 4000), ('KD', 0)):
+                self.evento(f'PID_{zona}_{ganancia}_X1000000', valor)
+
+    def write(self, datos):
+        from antibloqueo_panel import CAMPOS
+        comando = datos.decode().strip()
+        super().write(datos)
+        if comando == 'antibloqueo':
+            self.evento('AB_CFG_INICIO', 1)
+            for campo, (_, _, defecto) in CAMPOS.items():
+                self.evento('AB_CFG_' + campo.upper(), defecto)
+            self.evento('AB_CFG_FIN', 1)
+        elif comando in ('regiones', 'region_off', 'region_on'):
+            if comando != 'regiones':
+                self.regional = int(comando == 'region_on')
+            self.informar_regiones()
+        elif comando == 'auto_pid':
+            self.modos_ensayados.append(self.regional)
+
+
 class PruebasIntegracionRonda(unittest.TestCase):
     def esperar(self, condicion):
         limite = time.monotonic() + 5
@@ -250,6 +281,51 @@ class PruebasIntegracionRonda(unittest.TestCase):
                 self.assertEqual(puerto.ordenes[-1], 'cancelar')
             finally:
                 banco.desconectar()
+
+    def test_ronda_regional_alterna_seis_corridas_y_muestra_resultados(self):
+        from PySide6.QtWidgets import QApplication, QTableWidget
+        from escritorio.ventana import VentanaBanco
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            puerto = PuertoRegiones()
+            banco = Banco(tmp)
+            ventana = None
+            try:
+                with patch.dict(sys.modules, {'serial': SimpleNamespace(Serial=lambda *a, **kw: puerto)}):
+                    banco.iniciar(dict(fuente='ESP32', puerto='UART-simulada'))
+                self.esperar(lambda: banco.antibloqueo is not None and banco.diagnosticado is not None)
+                banco.ronda_regiones.reloj = puerto.reloj
+                ventana = VentanaBanco(banco, temporizadores=False)
+                ventana.duracion.setValue(1)
+                ventana.boton_ronda_regiones.click()
+                self.assertTrue(banco.ronda_regiones.activa, ventana.aviso.text())
+                with self.assertRaisesRegex(ValueError, 'ronda'):
+                    banco.enviar('region_off')
+                limite = time.monotonic() + 6
+                while ventana.visor_ronda_regiones is None and time.monotonic() < limite:
+                    ventana.actualizar()
+                    app.processEvents()
+                    time.sleep(.005)
+                self.assertEqual(banco.ronda_regiones.fase, 'COMPLETADA', banco.ronda_regiones.motivo)
+                self.assertEqual(puerto.modos_ensayados, [0, 1] * 3)
+                self.assertEqual(puerto.regional, 0)
+                self.assertIsNotNone(ventana.visor_ronda_regiones, ventana.aviso.text())
+                tabla = ventana.visor_ronda_regiones.findChild(QTableWidget)
+                self.assertEqual(tabla.rowCount(), 6)
+                self.assertEqual([tabla.item(i, 2).text() for i in range(6)], ['Fijas', 'Regional'] * 3)
+                self.assertEqual([tabla.item(i, 4).text() for i in range(6)], ['5,00'] * 6)
+                self.assertEqual([tabla.item(i, 6).text() for i in range(6)], ['100,0 %'] * 6)
+                carpeta = Path(banco.carpeta)
+                informe = json.loads(next(carpeta.glob('comparacion_regiones_*.json')).read_text())
+                self.assertEqual(informe['ronda']['configuracion']['periodo_ms'], 20)
+                self.assertEqual(len(informe['filas']), 6)
+            finally:
+                banco.desconectar()
+                if ventana is not None:
+                    if ventana.visor_ronda_regiones is not None:
+                        ventana.visor_ronda_regiones.close()
+                    ventana.close()
 
     def test_uart_captura_agrupacion_y_resultados_automaticos(self):
         from PySide6.QtWidgets import QApplication

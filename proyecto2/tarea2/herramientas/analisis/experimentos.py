@@ -1,7 +1,7 @@
 """Criterio común FIJO/PID sobre CSV locales. Sin Qt, hardware ni escrituras."""
 from dataclasses import dataclass, field
 import json
-from pathlib import Path
+from catalogo_capturas import resolver_carpeta_captura
 
 import numpy as np
 
@@ -56,7 +56,7 @@ def leer_experimentos(carpeta):
     La RPM filtrada es rpm_validada, como f[3] de #DIAG en metricas_bloque.py.
     Se conserva tiempo_ensayo_ms; a falta de él, tiempo desde el evento de inicio.
     """
-    carpeta = Path(carpeta)
+    carpeta = resolver_carpeta_captura(carpeta)
     if not carpeta.is_dir():
         raise ValueError('Selecciona una carpeta de captura existente.')
     ruta_meta = carpeta / 'metadatos.json'

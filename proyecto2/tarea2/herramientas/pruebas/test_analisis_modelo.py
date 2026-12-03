@@ -194,7 +194,6 @@ class PruebasVentanaAnalisis(unittest.TestCase):
 
     def test_superponer_captura_fija_sin_reajustar(self):
         from escritorio.ventana_analisis import VentanaAnalisis, leer_superposicion
-        from PySide6.QtWidgets import QFileDialog
         with tempfile.TemporaryDirectory() as temporal:
             carpeta = Path(temporal)
             (carpeta / 'metadatos.json').write_text('{"fuente":"ESP32"}')
@@ -215,10 +214,10 @@ class PruebasVentanaAnalisis(unittest.TestCase):
             np.testing.assert_allclose(corridas[0][1], [[0, 1300], [.1, 1280], [.3, 1240]])
             ventana = VentanaAnalisis()
             self.addCleanup(self.cerrar_ventana, ventana)
-            with patch.object(QFileDialog, 'getExistingDirectory', return_value=temporal):
+            with patch('escritorio.ventana_analisis.elegir_captura', return_value=temporal):
                 ventana.superponer()
             self.assertEqual(len(ventana.ax_modelo.lines), 9)
-            with patch.object(QFileDialog, 'getExistingDirectory', return_value=''):
+            with patch('escritorio.ventana_analisis.elegir_captura', return_value=''):
                 ventana.superponer()
             self.assertEqual(len(ventana.capturas), 1)
             ventana.canvas_modelo.draw()

@@ -1,10 +1,12 @@
 """Revisión de eventos guardados sin enviar órdenes a la maqueta."""
 from pathlib import Path
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+    QCheckBox, QHBoxLayout, QHeaderView, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from antibloqueo_panel import leer_eventos
+from catalogo_capturas import resolver_carpeta_captura
+from .selector_capturas import elegir_captura
 
 
 EVENTOS_PRINCIPALES = {
@@ -21,7 +23,6 @@ class VentanaAntibloqueo(QWidget):
     def __init__(self, carpeta='', parent=None):
         super().__init__(parent)
         self.setObjectName('contenido')
-        self.setStyleSheet('QWidget#contenido { background: #f2f4f7; color: #18243b; }')
         self.filas = []
         self.setWindowTitle('Antibloqueo · revisar captura')
         self.resize(1000, 620)
@@ -59,13 +60,14 @@ class VentanaAntibloqueo(QWidget):
             self.resumen.setText('Selecciona una carpeta que contenga eventos_*.csv.')
 
     def elegir(self):
-        carpeta = QFileDialog.getExistingDirectory(self, 'Carpeta de captura', self.carpeta)
+        carpeta = elegir_captura(self, 'Revisar captura de antibloqueo', self.carpeta or '.')
         if carpeta:
             self.carpeta = carpeta
             self.cargar()
 
     def cargar(self):
         try:
+            self.carpeta = str(resolver_carpeta_captura(self.carpeta))
             filas, omitidas = leer_eventos(self.carpeta)
         except (ValueError, OSError) as exc:
             self.filas = []

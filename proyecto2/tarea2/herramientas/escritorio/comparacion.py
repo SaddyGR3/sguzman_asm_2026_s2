@@ -3,12 +3,14 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QComboBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
     QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from comparar_capturas import cargar_captura, comparar
+from catalogo_capturas import resolver_carpeta_captura
 from .graficas import AZUL, VERDE, Grafica, numero
+from .selector_capturas import elegir_captura
 
 
 class GraficaComparacion(Grafica):
@@ -94,7 +96,7 @@ class VentanaComparacion(QDialog):
         raiz.addWidget(nota)
 
     def seleccionar_carpeta(self, indice):
-        carpeta = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de captura', self.carpeta_inicial)
+        carpeta = elegir_captura(self, 'Abrir captura PID', self.carpeta_inicial)
         if carpeta:
             self.cargar_carpeta(indice, carpeta)
 
@@ -119,6 +121,7 @@ class VentanaComparacion(QDialog):
         self.banco_ventana._ejecutar('comparacion_' + str(indice), leer, mostrar)
 
     def establecer_captura(self, indice, carpeta, ensayos):
+        carpeta = resolver_carpeta_captura(carpeta)
         self.ensayos[indice] = ensayos
         self.carpeta_inicial = str(Path(carpeta).parent)
         self.carpetas[indice].setText(Path(carpeta).name)

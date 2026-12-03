@@ -9,12 +9,12 @@ import json
 import time
 
 from PySide6.QtCore import QThread, QTimer, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QColor, QDesktopServices, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
+    QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
     QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
     QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox,
-    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QStyleFactory, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from panel_frenado import Banco, RAIZ, seleccionar_puertos_usb
@@ -24,6 +24,8 @@ from .identificacion import VentanaIdentificacion
 from .antibloqueo import VentanaAntibloqueo
 from antibloqueo_panel import CAMPOS as CAMPOS_AB, ETIQUETAS as ETIQUETAS_AB, MODOS as MODOS_AB, validar as validar_ab
 from comparar_capturas import cargar_captura, comparar
+from comparar_regiones import resumir_ronda_regiones
+from catalogo_capturas import resolver_carpeta_captura
 
 ACTIVOS = {'PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'}
 NOMBRES_CURVA = {'lineal': 'Lineal', 'exponencial': 'Exponencial normalizada', 'coseno': 'Coseno suave'}
@@ -60,6 +62,14 @@ QLabel#valorTarjeta { font-size: 24px; font-weight: 650; }
 QLabel#unidadTarjeta { color: #65718a; font-size: 10px; }
 QTableWidget, QPlainTextEdit { background: white; border: none; gridline-color: #edf0f5; selection-background-color: #e4eeff; }
 QHeaderView::section { background: #f4f7fb; border: none; padding: 7px; color: #65718a; }
+QHeaderView, QTableCornerButton::section {
+    background: #f4f7fb; border: none;
+}
+QTabWidget#pestanasHerramienta::pane { background: #f2f4f7; border: 1px solid #dce3ed; }
+QTabWidget#pestanasHerramienta QTabBar::tab {
+    background: #e8edf4; border: 1px solid #dce3ed; padding: 8px 14px;
+}
+QTabWidget#pestanasHerramienta QTabBar::tab:selected { background: #ffffff; font-weight: 600; }
 QPlainTextEdit { font-family: monospace; font-size: 11px; }
 QScrollArea { border: none; background: transparent; }
 '''
@@ -132,6 +142,8 @@ class VentanaBanco(QMainWindow):
         self._regiones_editadas = set()
         self.comparador = None
         self._ronda_resultado_visto = None
+        self._ronda_regiones_vista = None
+        self.visor_ronda_regiones = None
         self._puertos = None
         self._cierre_al_terminar = False
         self._espera_cancelacion = None
@@ -140,7 +152,6 @@ class VentanaBanco(QMainWindow):
         self.setWindowTitle('Sistema de control de frenado')
         self.resize(1440, 940)
         self.setMinimumSize(1080, 720)
-        self.setStyleSheet(ESTILO)
         self._construir()
         self.reloj = QTimer(self)
         self.reloj.setInterval(200)
@@ -415,6 +426,12 @@ class VentanaBanco(QMainWindow):
         self.estado_envio_regiones = self._ayuda('Los valores mostrados son un borrador hasta recibir confirmación.')
         caja_regiones.addWidget(self.estado_regiones_pid)
         caja_regiones.addWidget(self.estado_envio_regiones)
+        self.boton_ronda_regiones = self._boton('Iniciar ronda · fijo y regional', self.iniciar_ronda_regiones)
+        caja_regiones.addWidget(self.boton_ronda_regiones)
+        self.estado_ronda_regiones = self._ayuda('Tres pares con la configuración confirmada de la ESP32.')
+        caja_regiones.addWidget(self.estado_ronda_regiones)
+        self.boton_resultado_regiones = self._boton('Ver resultados de la ronda regional', self.ver_resultados_regiones)
+        caja_regiones.addWidget(self.boton_resultado_regiones)
         for clave, campo in self.campos_regiones.items():
             campo.valueChanged.connect(lambda _valor, nombre=clave: self._regiones_editadas.add(nombre))
             campo.valueChanged.connect(self._marcar_regiones_pid)
@@ -526,6 +543,7 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.boton_sensor_off)
         caja.addLayout(fila)
         _, caja = self._grupo('Captura automática', controles)
+        caja.addWidget(self._ayuda('La carpeta recibe su nombre al cerrar la captura.'))
         self.carpeta = self._ayuda('Se crea al conectar la fuente.')
         self.carpeta.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         caja.addWidget(self.carpeta)
@@ -753,7 +771,8 @@ class VentanaBanco(QMainWindow):
             return
         opciones = dict(fuente=self.fuente.currentData(), puerto=self.puerto.currentText().strip(),
             rpm=self.rpm_objetivo.value(), duracion=self.duracion.value(), curva=self.curva.currentData(),
-            interfaz='escritorio', **{k: campo.value() for k, campo in self.ganancias.items()})
+            interfaz='escritorio',
+            **{k: campo.value() for k, campo in self.ganancias.items()})
         id_anterior = self.banco.secuencia
 
         def abrir():
@@ -888,7 +907,6 @@ class VentanaBanco(QMainWindow):
 
     def revisar_antibloqueo(self):
         self.visor_ab = VentanaAntibloqueo(self.banco.estado_actual().get('carpeta', ''))
-        self.visor_ab.setStyleSheet(self.styleSheet())
         self.visor_ab.show()
 
     def _ab_sin_confirmar(self, estado):
@@ -976,15 +994,17 @@ class VentanaBanco(QMainWindow):
         if not estado.get('activo') or estado.get('fuente') != 'ESP32' or estado.get('ultimo', {}).get('modo') in ACTIVOS:
             self.mensaje('Cambia el modo regional solo entre ensayos con la ESP32 conectada.', error=True)
             return
-        if activar:
-            confirmadas = estado.get('regiones_pid', {})
-            if any(clave not in confirmadas or
-                   round(campo.value() * (1 if clave.endswith('_rpm') else 1000000)) !=
-                   round(confirmadas[clave] * (1 if clave.endswith('_rpm') else 1000000))
-                   for clave, campo in self.campos_regiones.items()):
-                self.mensaje('Guarda y confirma los valores regionales antes de activarlos.', error=True)
-                return
+        if activar and not self._regiones_confirmadas(estado):
+            self.mensaje('Guarda y confirma los valores regionales antes de activarlos.', error=True)
+            return
         self.enviar('region_on' if activar else 'region_off')
+
+    def _regiones_confirmadas(self, estado):
+        confirmadas = estado.get('regiones_pid', {})
+        return all(clave in confirmadas and
+                   round(campo.value() * (1 if clave.endswith('_rpm') else 1000000)) ==
+                   round(confirmadas[clave] * (1 if clave.endswith('_rpm') else 1000000))
+                   for clave, campo in self.campos_regiones.items())
 
     def _actualizar_perfil(self, estado):
         rpm = estado.get('perfil_inicio_rpm')
@@ -1075,6 +1095,99 @@ class VentanaBanco(QMainWindow):
             self.mensaje(str(exc), error=True)
         self.actualizar()
 
+    def iniciar_ronda_regiones(self):
+        estado = self.banco.estado_actual()
+        ganancias = estado.get('ganancias_pid', {})
+        if self._ab_sin_confirmar(estado):
+            self.mensaje('Envía y confirma el antibloqueo antes de iniciar la ronda.', error=True)
+            return
+        if not self._regiones_confirmadas(estado):
+            self.mensaje('Guarda y confirma los valores de ambas regiones antes de iniciar.', error=True)
+            return
+        if any(k not in ganancias or round(campo.value() * 1000000) != round(ganancias[k] * 1000000)
+               for k, campo in self.ganancias_pid.items()):
+            self.mensaje('Envía y confirma las ganancias fijas antes de iniciar.', error=True)
+            return
+        if (estado.get('perfil_inicio_rpm') != self.perfil.currentData()
+                or estado.get('periodo_pid_us') != self.periodo_pid.currentData() * 1000):
+            self.mensaje('Confirma el perfil y el periodo seleccionados antes de iniciar.', error=True)
+            return
+        try:
+            self.banco.iniciar_ronda_regiones(dict(curva=self.curva.currentData(),
+                duracion_ms=round(self.duracion.value() * 1000)))
+            self.mensaje('Ronda regional iniciada · alterna fijo y regional tres veces.')
+        except (ValueError, OSError) as exc:
+            self.mensaje(str(exc), error=True)
+        self.actualizar()
+
+    def _actualizar_ronda_regiones(self, ronda):
+        fase = ronda.get('fase')
+        nombres = {'CONFIGURANDO': 'Confirmando configuración',
+            'ESPERANDO INICIO': 'Preparando el giro', 'ENSAYO': 'Ensayo en curso',
+            'ESPERANDO REPOSO': 'Esperando el reposo del disco', 'FINALIZANDO': 'Confirmando el final',
+            'RESTAURANDO': 'Restaurando el modo de ganancias inicial',
+            'COMPLETADA': 'Seis corridas completadas', 'INTERRUMPIDA': 'Ronda interrumpida'}
+        texto = nombres.get(fase, 'Tres pares con la configuración confirmada de la ESP32.')
+        if ronda.get('activa') and fase != 'RESTAURANDO':
+            modo = 'regional' if ronda['regional'] else 'fijo'
+            texto = f"Corrida {ronda['paso']} de {ronda['cantidad']} · {modo} · {texto}"
+        if ronda.get('motivo'):
+            texto += '\n' + ronda['motivo']
+        self.estado_ronda_regiones.setText(texto)
+        if fase == 'COMPLETADA' and ronda['id'] != self._ronda_regiones_vista:
+            self.ver_resultados_regiones()
+
+    def ver_resultados_regiones(self):
+        estado = self.banco.estado_actual()
+        ronda = estado.get('ronda_regiones', {})
+        if ronda.get('fase') != 'COMPLETADA' or 'resultado_regiones' in self._trabajos:
+            return
+        self._ronda_regiones_vista = ronda['id']
+        carpeta = Path(estado['carpeta'])
+
+        def leer():
+            resultado = resumir_ronda_regiones(carpeta, ronda)
+            ruta = resolver_carpeta_captura(carpeta) / f"comparacion_regiones_{ronda['id']}.json"
+            temporal = ruta.with_suffix('.tmp')
+            temporal.write_text(json.dumps(dict(ronda=ronda, **resultado), ensure_ascii=False,
+                                            indent=2, allow_nan=False), encoding='utf-8')
+            temporal.replace(ruta)
+            return resultado
+
+        self._ejecutar('resultado_regiones', leer, self._mostrar_resultados_regiones)
+
+    def _mostrar_resultados_regiones(self, resultado):
+        if self.visor_ronda_regiones is not None:
+            self.visor_ronda_regiones.hide()
+            self.visor_ronda_regiones.deleteLater()
+        ventana = QDialog(self)
+        ventana.setWindowTitle('Ronda de ganancias · fijo y regional')
+        ventana.resize(860, 435)
+        caja = QVBoxLayout(ventana)
+        tabla = QTableWidget(len(resultado['filas']), 8)
+        tabla.setHorizontalHeaderLabels(['Par', 'Ensayo', 'Ganancias', 'RPM iniciales', 'MAE · RPM',
+                                         'RMSE · RPM', 'Cobertura', 'Cobertura común'])
+        tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        tabla.verticalHeader().hide()
+        tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        for indice, fila in enumerate(resultado['filas']):
+            valores = (str(fila['par']), str(fila['ensayo']), 'Regional' if fila['regional'] else 'Fijas',
+                       numero(fila['rpm_inicial'], 1), numero(fila['mae'], 2), numero(fila['rmse'], 2),
+                       (numero(fila['cobertura'], 1) + ' %') if fila['cobertura'] is not None else '—',
+                       (numero(fila['cobertura_comun'], 1) + ' %') if fila['cobertura_comun'] is not None else '—')
+            for columna, valor in enumerate(valores):
+                tabla.setItem(indice, columna, QTableWidgetItem(valor))
+        caja.addWidget(tabla)
+        caja.addWidget(self._ayuda('El error de cada par usa los tiempos con datos válidos en ambas corridas. '
+                                   'La cobertura muestra cuánto del tramo común tiene datos válidos.'))
+        if resultado['avisos']:
+            avisos = QPlainTextEdit('\n'.join(resultado['avisos']))
+            avisos.setReadOnly(True)
+            avisos.setMaximumHeight(90)
+            caja.addWidget(avisos)
+        self.visor_ronda_regiones = ventana
+        ventana.show()
+
     def _actualizar_ronda(self, estado):
         r = estado.get('ronda_periodos', {})
         fase = r.get('fase', 'SIN RONDA')
@@ -1112,7 +1225,7 @@ class VentanaBanco(QMainWindow):
                 elegidos.append(candidatos[0])
             resultado = comparar(*elegidos)
             resumen = {k: v for k, v in resultado.items() if k != 'grafica'}
-            ruta = carpeta / ('comparacion_ronda_' + ronda['id'] + '.json')
+            ruta = resolver_carpeta_captura(carpeta) / ('comparacion_ronda_' + ronda['id'] + '.json')
             ruta.write_text(json.dumps(dict(ronda=ronda, comparacion=resumen), ensure_ascii=False,
                                       indent=2, allow_nan=False), encoding='utf-8')
             return elegidos
@@ -1205,7 +1318,8 @@ class VentanaBanco(QMainWindow):
         ocupado = self._ocupado() or self._espera_cancelacion is not None
         real = (estado.get('fuente') if conectado else self.fuente.currentData()) == 'ESP32'
         ronda_activa = (estado.get('ronda_periodos', {}).get('activa', False)
-                        or estado.get('ronda_identificacion', {}).get('activa', False))
+                        or estado.get('ronda_identificacion', {}).get('activa', False)
+                        or estado.get('ronda_regiones', {}).get('activa', False))
         en_ensayo = conectado and (estado.get('ultimo', {}).get('modo') in ACTIVOS or ronda_activa)
         self.fuente.setEnabled(not conectado and not ocupado)
         self.campos_sim.setEnabled(not conectado and not ocupado)
@@ -1255,6 +1369,9 @@ class VentanaBanco(QMainWindow):
         self.curva.setEnabled(not en_ensayo and not ocupado)
         self.boton_curva.setEnabled(conectado and not en_ensayo and not ocupado)
         self.boton_carpeta.setEnabled(bool(estado.get('carpeta')))
+        self.boton_ronda_regiones.setEnabled(conectado and real and not en_ensayo and not ocupado)
+        self.boton_resultado_regiones.setEnabled(estado.get('ronda_regiones', {}).get('fase') == 'COMPLETADA'
+            and 'resultado_regiones' not in self._trabajos)
         self.boton_ronda.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.boton_resultado_ronda.setEnabled(estado.get('ronda_periodos', {}).get('fase') == 'COMPLETADA'
             and 'resultado_ronda' not in self._trabajos)
@@ -1281,6 +1398,7 @@ class VentanaBanco(QMainWindow):
         self._actualizar_periodo_pid(estado)
         self._actualizar_antibloqueo(estado)
         self._actualizar_ronda(estado)
+        self._actualizar_ronda_regiones(estado.get('ronda_regiones', {}))
         if hasattr(self, 'identificacion'):
             self.identificacion.actualizar_ronda(estado)
         if estado.get('ronda_identificacion', {}).get('activa'):
@@ -1393,7 +1511,8 @@ class VentanaBanco(QMainWindow):
         d = estado.get('ultimo', {})
         activo = (d.get('modo') in ACTIVOS or d.get('motor_encendido') == 1
                   or estado.get('ronda_periodos', {}).get('activa', False)
-                  or estado.get('ronda_identificacion', {}).get('activa', False))
+                  or estado.get('ronda_identificacion', {}).get('activa', False)
+                        or estado.get('ronda_regiones', {}).get('activa', False))
         if not estado.get('activo') and estado.get('fuente') == 'ESP32' and activo:
             if not self.confirmar_sin_conexion(cerrar):
                 return
@@ -1449,8 +1568,23 @@ class VentanaBanco(QMainWindow):
                 self.mensaje('No se pudo guardar la gráfica.', error=True)
 
 
+def aplicar_tema(app):
+    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    paleta = QStyleFactory.create('Fusion').standardPalette()
+    rol = QPalette.ColorRole
+    paleta.setColor(rol.Window, QColor('#f2f4f7'))
+    paleta.setColor(rol.Base, QColor('#ffffff'))
+    paleta.setColor(rol.Highlight, QColor('#e4eeff'))
+    for texto in (rol.WindowText, rol.Text, rol.ButtonText, rol.HighlightedText):
+        for grupo in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+            paleta.setColor(grupo, texto, QColor('#18243b'))
+    app.setPalette(paleta)
+    app.setStyleSheet(ESTILO)
+
+
 def ejecutar(salida=None, simulacion=False):
     app = QApplication.instance() or QApplication([])
+    aplicar_tema(app)
     ventana = VentanaBanco(Banco(salida or RAIZ.parent / 'capturas' / 'escritorio'))
     ventana.show()
     if simulacion:

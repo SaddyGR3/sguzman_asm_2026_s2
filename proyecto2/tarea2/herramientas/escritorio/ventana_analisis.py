@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel,
     QGroupBox, QMainWindow, QMessageBox, QPushButton, QScrollArea, QTabWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -14,7 +14,9 @@ from matplotlib.figure import Figure
 from analisis import modelo as m
 from analisis import experimentos as exp
 from comparar_capturas import leer_csv, numero
+from catalogo_capturas import resolver_carpeta_captura
 from identificar_capturas import revisar_captura, _epocas
+from .selector_capturas import elegir_captura
 
 
 def texto(caja, contenido):
@@ -55,6 +57,7 @@ def leer_superposicion(carpeta):
     Grafica diagnóstico registrado, sin aplicar los filtros del ajuste. No exige
     que el ensayo sirva para identificación (p. ej., marcas antiguas ausentes).
     """
+    carpeta = resolver_carpeta_captura(carpeta)
     corridas, omitidas = [], 0
     for e in revisar_captura(carpeta):
         if e.modo != 'FIJO':
@@ -93,6 +96,7 @@ class VentanaAnalisis(QMainWindow):
         self.comparar_nuevos = False
         self.ts = m.TS
         self.pestanas = QTabWidget()
+        self.pestanas.setObjectName('pestanasHerramienta')
         self.setCentralWidget(self.pestanas)
         self._modelo()
         self._controlador()
@@ -118,6 +122,14 @@ class VentanaAnalisis(QMainWindow):
 
     def _modelo(self):
         caja = self._pagina('Modelo')
+        boton = QPushButton('Superponer captura')
+        boton.clicked.connect(self.superponer)
+        caja.addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.estado_captura = texto(caja, 'Sin captura superpuesta. El ajuste comparativo no reemplaza el modelo guardado.')
+        self.fig_modelo, self.canvas_modelo = self._figura(caja, 440)
+        self.ax_modelo = self.fig_modelo.subplots()
+        self.dibujar_modelo()
+
         texto(caja, '<b>Planta medida · motor apagado</b><br>'
               'Giro libre: dn/dt = −a − b·n; a = 41,34 RPM/s; b = 0,05481 s⁻¹.<br>'
               'Freno: dn/dt = −(a + c0(θ)) − (b + c1(θ))·n.<br>'
@@ -127,20 +139,20 @@ class VentanaAnalisis(QMainWindow):
               '<b>Linealización:</b> δṅ = −p·δn − K·δu; p = b + c1; K = ∂D/∂u.<br>'
               'G(s) = −K/(s+p); G(z) = −[K(1−α)/p]/(z−α); α = exp(−p·Ts).<br>'
               'K proviene de las pendientes de anticipación: 793, 1729 y 1001 RPM/s por unidad u.')
-        tabla(caja, ['θ (°)', 'c0 (RPM/s)', 'c1 (s⁻¹)'],
+        tablas = QHBoxLayout()
+        caja.addLayout(tablas)
+        coeficientes = QVBoxLayout()
+        anticipacion = QVBoxLayout()
+        tablas.addLayout(coeficientes, 1)
+        tablas.addLayout(anticipacion, 1)
+        texto(coeficientes, '<b>Coeficientes del freno</b>')
+        tabla(coeficientes, ['θ (°)', 'c0 (RPM/s)', 'c1 (s⁻¹)'],
               list(zip(m.ANGULOS, m.C0, m.C1)))
-        texto(caja, '<b>Anticipación vigente y tiempos medidos desde 1300 RPM</b> '
+        texto(anticipacion, '<b>Anticipación vigente y tiempos medidos desde 1300 RPM</b> '
               '(los tiempos son experimentales, hasta la última lectura válida).')
         dec = dict(m.ANTICIPACION)
-        tabla(caja, ['θ (°)', 'Anticipación (RPM/s)', 'Tiempo promedio (s)'],
+        tabla(anticipacion, ['θ (°)', 'Anticipación (RPM/s)', 'Tiempo promedio (s)'],
               [(a, dec.get(a, 0), t) for a, t in m.TIEMPOS])
-        boton = QPushButton('Superponer captura')
-        boton.clicked.connect(self.superponer)
-        caja.addWidget(boton)
-        self.estado_captura = texto(caja, 'Sin captura superpuesta. El ajuste comparativo no reemplaza el modelo guardado.')
-        self.fig_modelo, self.canvas_modelo = self._figura(caja, 440)
-        self.ax_modelo = self.fig_modelo.subplots()
-        self.dibujar_modelo()
         self.tabla_planta = tabla(caja, ['Punto', 'θ (°)', 'u', 'p (s⁻¹)', 'τ (s)', 'K', 'Polo s', 'Polo z'],
               [(p[0], p[1], p[2], f'{m.B+p[3]:.5f}', f'{1/(m.B+p[3]):.3f}', p[4],
                 f'{-m.B-p[3]:.5f}', f'{np.exp(-(m.B+p[3])*m.TS):.5f}') for p in m.PUNTOS])
@@ -186,7 +198,7 @@ class VentanaAnalisis(QMainWindow):
         self.canvas_modelo.draw_idle()
 
     def superponer(self):
-        carpeta = QFileDialog.getExistingDirectory(self, 'Carpeta de captura', self.carpeta)
+        carpeta = elegir_captura(self, 'Superponer captura', self.carpeta)
         if not carpeta:
             return
         try:
@@ -537,8 +549,7 @@ class VentanaAnalisis(QMainWindow):
 
     def cargar_experimentos(self, carpeta=None, automatica=False):
         if carpeta is None:
-            carpeta = QFileDialog.getExistingDirectory(self, 'Carpeta de captura · Experimentos',
-                                                       self.carpeta_experimentos or self.carpeta)
+            carpeta = elegir_captura(self, 'Cargar experimentos', self.carpeta_experimentos or self.carpeta)
         if not carpeta:
             return False
         try:
