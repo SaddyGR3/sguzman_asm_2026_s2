@@ -244,7 +244,8 @@ class VentanaBanco(QMainWindow):
         self.perfil.currentIndexChanged.connect(self._editar_perfil)
         caja.addWidget(QLabel('Figura de referencia'))
         self.curva = QComboBox()
-        for codigo, nombre in NOMBRES_CURVA.items():
+        for codigo in ('lineal', 'exponencial'):
+            nombre = NOMBRES_CURVA[codigo]
             self.curva.addItem(nombre, codigo)
         caja.addWidget(self.curva)
         self.boton_curva = self._boton('Aplicar figura', lambda: self.enviar('curva_' + self.curva.currentData()))
@@ -855,10 +856,6 @@ class VentanaBanco(QMainWindow):
         self.boton_pico.setEnabled(conectado and not real and not ocupado)
         self.boton_sensor_on.setEnabled(conectado and real and not en_ensayo and not ocupado)
         self.boton_sensor_off.setEnabled(conectado and real and not en_ensayo and not ocupado)
-        for indice in range(self.curva.count()):
-            self.curva.model().item(indice).setEnabled(not real or self.curva.itemData(indice) != 'coseno')
-        if real and self.curva.currentData() == 'coseno':
-            self.curva.setCurrentIndex(0)
         self.curva.setEnabled(not en_ensayo and not ocupado)
         self.boton_curva.setEnabled(conectado and not en_ensayo and not ocupado)
         self.boton_carpeta.setEnabled(bool(estado.get('carpeta')))

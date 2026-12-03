@@ -15,7 +15,7 @@
 <p class="help" id="diskStatus">Disco previsto: 6 ventanas por vuelta. La ESP32 lo confirma al iniciar un ensayo.</p>
 <div id="feedback" role="status" aria-live="polite"></div>
 <div class="divider"></div><h2>Ensayo</h2>
-<label for="curve">Figura de referencia</label><select id="curve"><option value="lineal">Lineal</option><option value="exponencial">Exponencial normalizada</option><option value="coseno">Coseno suave</option></select>
+<label for="curve">Figura de referencia</label><select id="curve"><option value="lineal">Lineal</option><option value="exponencial">Exponencial normalizada</option></select>
 <button id="applyCurve" class="space" style="width:100%" disabled>Aplicar figura</button>
 <p class="help" id="curveStatus">Elige la figura antes de conectar o aplícala entre ensayos.</p>
 <p class="help" id="curveNote">La figura elegida genera la referencia azul y es la que utiliza el PID. Su seguimiento depende de la capacidad del freno.</p>
@@ -120,8 +120,6 @@ function curveControls(s){
  const real=(connected?s.fuente:$('source').value)==='ESP32';
  const running=connected&&['PREPARACION','DESCENSO_LIBRE','FIJO','PID'].includes(s.ultimo.modo);
  $('curve').disabled=running;
- $('curve').querySelector('option[value=coseno]').disabled=real;
- if(real&&$('curve').value==='coseno')$('curve').value='lineal';
  $('applyCurve').disabled=!connected||running;
  if(real){$('curveStatus').textContent='ESP32 · figura activa '+(curveNames[s.curva]||'sin confirmar')+'. Pulsa Aplicar figura.'}
  else if(connected){$('curveStatus').textContent='Figura activa · '+(curveNames[s.curva]||'—')+(running?' · selección bloqueada durante el ensayo.':'')}

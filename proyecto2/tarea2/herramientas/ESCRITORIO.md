@@ -32,7 +32,7 @@ Los botones Encender motor y Apagar motor están en Control manual y calibració
 
 Selecciona Simulación e Iniciar simulación. También puedes abrir directamente esa fuente con `python3 banco_frenado.py --simulacion`. Esta opción conecta la planta ficticia, pero no inicia el motor de la maqueta.
 
-Se mantienen los controles de RPM objetivo y ganancias de ejemplo, las referencias lineal, exponencial normalizada y coseno, el ciclo libre, el fijo y el PID simulado. Las referencias fisicas disponibles son lineal y exponencial normalizada. Seleccionar una y pulsar Aplicar figura entre ensayos. El coseno queda solo para simulacion. La figura activa se muestra y su selección se bloquea durante el ensayo.
+Se mantienen los controles de RPM objetivo y ganancias de ejemplo, las referencias lineal y exponencial normalizada, el ciclo libre, el fijo y el PID simulado. Selecciona una de las dos figuras y pulsa Aplicar figura entre ensayos. La figura activa se muestra y su selección se bloquea durante el ensayo. Las capturas antiguas con coseno todavía se pueden leer.
 
 ## Gráficas y diagnóstico
 

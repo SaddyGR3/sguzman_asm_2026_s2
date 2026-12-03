@@ -428,7 +428,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.actualizar()
         self.assertTrue(ventana.curva.isEnabled())
         self.assertTrue(ventana.boton_curva.isEnabled())
-        self.assertFalse(ventana.curva.model().item(ventana.curva.findData('coseno')).isEnabled())
+        self.assertEqual(ventana.curva.findData('coseno'), -1)
         ventana.curva.setCurrentIndex(ventana.curva.findData('exponencial'))
         ventana.boton_curva.click()
         self.assertEqual(banco.ordenes[-1], 'curva_exponencial')
