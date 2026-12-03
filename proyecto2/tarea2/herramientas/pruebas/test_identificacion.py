@@ -68,6 +68,13 @@ class IdentificacionTest(unittest.TestCase):
         self.assertAlmostEqual(primer['rpm'], 60000000 / 63000)
         self.assertEqual(originales, {p.name: p.read_bytes() for p in self.ruta.iterdir()})
 
+    def test_evento_del_sensor_ligeramente_tardio_no_simula_reinicio(self):
+        self.eventos.insert(6, dict(tiempo_ms=995, tipo='MEDICION_PULSO_FUSIONADO', valor=30266))
+        guardar(self.ruta, self.eventos, self.filas)
+        ensayo = self.revisar()
+        self.assertEqual(ensayo.epoca, 0)
+        self.assertTrue(ensayo.utilizable, ensayo.errores)
+
     def test_marcas_antiguas_sin_inferir_y_override_solo_si_faltan(self):
         self.eventos = [x for x in self.eventos if x['tipo'] not in ('MARCAS_POR_VUELTA', 'MEDICION_INTERVALOS')]
         guardar(self.ruta, self.eventos, self.filas)
@@ -75,7 +82,7 @@ class IdentificacionTest(unittest.TestCase):
         # La misma fórmula corresponde a un sensor antiguo de una ventana.
         e = self.revisar(marcas_antiguas=1)
         self.assertTrue(e.utilizable, e.errores)
-        self.assertTrue(any('manualmente' in a for a in e.avisos))
+        self.assertTrue(any('se usaron 1 por vuelta' in a for a in e.avisos))
         captura(self.ruta)
         self.assertEqual(self.revisar(marcas_antiguas=2).configuracion['marcas_efectivas'], 6)
 

@@ -41,10 +41,12 @@ class RondaIdentificacion(RondaPeriodos):
     def evento(self, tipo, valor, tiempo_ms):
         t = float(tiempo_ms)
         if tipo != 'RPM_INICIO' and math.isfinite(t) and t >= 0:
-            if self.tiempo_anterior is not None and t < self.tiempo_anterior:
+            if self.tiempo_anterior is not None and t < self.tiempo_anterior - 250:
                 self.epoca += 1
+                self.tiempo_anterior = t
                 self.abortar('El reloj de la ESP32 se reinició durante la ronda.')
-            self.tiempo_anterior = t
+            else:
+                self.tiempo_anterior = max(self.tiempo_anterior, t) if self.tiempo_anterior is not None else t
         if not self.activa:
             return
         if (tipo.startswith(('FALLO_', 'PID_FALLO_', 'PID_ERROR_'))

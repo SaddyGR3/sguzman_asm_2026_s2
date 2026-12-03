@@ -45,9 +45,13 @@ def epocas(filas, eventos=False):
                 anterior = None
             yield epoca, fila
             continue
-        if anterior is not None and t < anterior:
+        # Un pulso del sensor puede registrarse unos milisegundos después de
+        # eventos más recientes; eso no significa que se reinició la placa.
+        if anterior is not None and t < anterior - 250:
             epoca += 1
-        anterior = t
+            anterior = t
+        else:
+            anterior = max(anterior, t) if anterior is not None else t
         yield epoca, fila
 
 

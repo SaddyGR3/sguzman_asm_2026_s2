@@ -46,9 +46,13 @@ def _epocas(filas):
         t = numero(fila.get('tiempo_ms'))
         if fila.get('tipo') == 'RPM_INICIO' or not math.isfinite(t) or t < 0:
             continue
-        if anterior is not None and t < anterior:
+        # Los eventos del sensor pueden llegar ligeramente fuera de orden.
+        # Un retroceso pequeño no es un reinicio del reloj de la ESP32.
+        if anterior is not None and t < anterior - 250:
             epoca += 1
-        anterior = t
+            anterior = t
+        else:
+            anterior = max(anterior, t) if anterior is not None else t
         yield epoca, fila
 
 
@@ -154,7 +158,7 @@ def _revisar(e, eventos, filas, marcas_manuales, banda, inicio_minimo):
     if marcas is None:
         marcas = marcas_manuales
         if marcas is not None:
-            e.avisos.append('Marcas por vuelta introducidas manualmente para esta captura antigua.')
+            e.avisos.append(f'La captura antigua no declara ventanas; se usaron {marcas} por vuelta.')
     intervalos = cfg.get('MEDICION_INTERVALOS', 1)
     cfg['marcas_efectivas'] = marcas
     cfg['intervalos_efectivos'] = intervalos
