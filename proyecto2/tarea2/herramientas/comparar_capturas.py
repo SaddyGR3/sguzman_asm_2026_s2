@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
+from catalogo_capturas import resolver_carpeta_captura
+
+AB_CONFIGURACION = tuple('AB_CFG_' + k for k in ('MODO', 'VENTANA', 'TOLERANCIA', 'CONFIRMACION', 'HUECO', 'EXCESO', 'MINIMA', 'LIBERACION', 'AUMENTO'))
 
 CONFIGURACION = (
     'PID_PERIODO_US', 'PID_KP_X1000000', 'PID_KI_X1000000', 'PID_KD_X1000000',
@@ -18,7 +21,7 @@ CONFIGURACION = (
     'PID_REGION_MODO', 'PID_REGION_UMBRAL_RPM', 'PID_REGION_BANDA_RPM',
     'PID_ALTA_KP_X1000000', 'PID_ALTA_KI_X1000000', 'PID_ALTA_KD_X1000000',
     'PID_BAJA_KP_X1000000', 'PID_BAJA_KI_X1000000', 'PID_BAJA_KD_X1000000',
-)
+) + AB_CONFIGURACION
 RESUMEN = ('PID_CALCULOS', 'PID_DT_MIN_US', 'PID_DT_MAX_US', 'PID_CALCULO_MAX_US', 'PID_OMITIDOS')
 
 
@@ -85,7 +88,7 @@ class Ensayo:
 
 
 def cargar_captura(carpeta):
-    carpeta = Path(carpeta)
+    carpeta = resolver_carpeta_captura(carpeta)
     if not carpeta.is_dir():
         raise ValueError('Selecciona una carpeta de captura.')
     meta = carpeta / 'metadatos.json'
@@ -234,6 +237,13 @@ def comparar(a, b):
         avisos.append('Cambian otras condiciones · ' + ', '.join(nombres[k] for k in distintos) + '.')
     if any(k not in e.configuracion for e in (a, b) for k in claves):
         avisos.append('Hay condiciones sin registrar. Revisa manualmente que el montaje y la configuración sean equivalentes.')
+    if any(k in e.configuracion for e in (a, b) for k in AB_CONFIGURACION):
+        diferentes_ab = [k for k in AB_CONFIGURACION if k in a.configuracion and k in b.configuracion
+                         and a.configuracion[k] != b.configuracion[k]]
+        if diferentes_ab:
+            avisos.append('Cambian ajustes del antibloqueo · ' + ', '.join(k[7:].lower() for k in diferentes_ab) + '.')
+        if any(k not in e.configuracion for e in (a, b) for k in AB_CONFIGURACION):
+            avisos.append('La configuración del antibloqueo no está completa en ambas capturas.')
     rpm = [e.configuracion.get('RPM_INICIAL_X100', math.nan) / 100 for e in (a, b)]
     if all(math.isfinite(x) for x in rpm) and abs(rpm[0] - rpm[1]) > max(5, .01 * max(rpm)):
         avisos.append('Las velocidades iniciales difieren más de un 1 % o 5 RPM.')

@@ -19,7 +19,7 @@ if importlib.util.find_spec('PySide6') is None:
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtWidgets import QApplication, QFileDialog, QScrollArea
-from escritorio.ventana import VentanaBanco
+from escritorio.ventana import SeccionPlegable, VentanaBanco
 from panel_frenado import Banco, DestinoCSV, validar_comando
 from registrar_ensayo import Registro
 import banco_frenado
@@ -253,6 +253,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana = self.crear(banco)
         ventana.show()
         ventana.activateWindow()
+        ventana.grupo_ganancias_pid.boton.setChecked(True)
         campo = ventana.ganancias_pid['kp']
         campo.setFocus()
         self.app.processEvents()
@@ -302,7 +303,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.ganancias_pid['kp'].setValue(.02)
         ventana.conectar()
         self.esperar(lambda: not ventana._trabajos)
-        self.assertEqual(banco.ordenes, ['ganancias', 'regiones', 'perfil', 'periodo_pid'])
+        self.assertEqual(banco.ordenes, ['ganancias', 'regiones', 'perfil', 'periodo_pid', 'antibloqueo'])
         self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
 
     def test_ganancias_parser_estado_y_csv(self):
@@ -335,6 +336,11 @@ class PruebasEscritorio(unittest.TestCase):
                 self.partes = [b'#READY: firmware de prueba\n']
             def write(self, datos):
                 self.ordenes.append(datos)
+                if datos == b'antibloqueo\n':
+                    from antibloqueo_panel import CAMPOS
+                    lineas = ['#EVENT,-1,AB_CFG_INICIO,1']
+                    lineas += [f'#EVENT,-1,AB_CFG_{k.upper()},{v[2]}' for k, v in CAMPOS.items()]
+                    self.partes.append(('\n'.join(lineas) + '\n#EVENT,-1,AB_CFG_FIN,1\n').encode())
                 if datos == b'periodo_pid\n':
                     self.partes.append(b'#EVENT,-1,PID_PERIODO_US,50000\n')
                 if datos == b'perfil\n':
@@ -358,12 +364,16 @@ class PruebasEscritorio(unittest.TestCase):
                 self.esperar(lambda: banco.estado_actual()['ganancias_pid'].get('kd') == .0005)
                 self.esperar(lambda: banco.estado_actual()['perfil_inicio_rpm'] == 1100)
                 self.esperar(lambda: banco.estado_actual()['periodo_pid_us'] == 50000)
-                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'regiones\n', b'perfil\n', b'periodo_pid\n'])
+                self.esperar(lambda: banco.estado_actual()['antibloqueo'] is not None)
+                self.assertEqual(banco.estado_actual()['antibloqueo']['modo'], 1)
+                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'regiones\n', b'perfil\n', b'periodo_pid\n', b'antibloqueo\n'])
                 # Los valores provienen de los eventos de la placa y se guardan en la captura.
                 banco.desconectar()
                 archivo = Path(banco.carpeta) / 'eventos_1.csv'
                 self.assertIn('PID_KD_X1000000,500', archivo.read_text())
                 self.assertIn('PID_PERIODO_US,50000', archivo.read_text())
+                self.assertIn('AB_CFG_MODO,1', archivo.read_text())
+                self.assertIsNone(banco.estado_actual()['antibloqueo'])
                 # Al volver a conectar no conservar confirmaciones de la sesion anterior.
                 puerto.partes.clear()
                 with patch.dict(sys.modules, {'serial': falso}):
@@ -396,6 +406,10 @@ class PruebasEscritorio(unittest.TestCase):
         ventana = self.crear()
         ventana.fuente.setCurrentIndex(1)
         ventana.show()
+        secciones = {w.boton.text(): w.boton for w in ventana.findChildren(SeccionPlegable)}
+        self.assertNotIn('Señal y temporización', secciones)
+        self.assertNotIn('Velocidad y eventos', secciones)
+        self.assertFalse(secciones['Antibloqueo'].isChecked())
         for ancho in (1080, 1440):
             ventana.resize(ancho, 940)
             self.app.processEvents()
@@ -405,13 +419,18 @@ class PruebasEscritorio(unittest.TestCase):
             for campo in ganancias:
                 self.assertGreater(campo.lineEdit().width(), 40)
             cajas = ventana.cajas_diagnostico
-            self.assertEqual(len({caja.y() for caja in cajas}), 1)
-            self.assertLess(cajas[0].x(), cajas[1].x())
-            self.assertLess(cajas[1].x(), cajas[2].x())
+            posiciones = [caja.mapTo(ventana.paneles_diagnostico, caja.rect().topLeft()) for caja in cajas]
+            self.assertEqual(len({pos.y() for pos in posiciones}), 1)
+            self.assertLess(posiciones[0].x(), posiciones[1].x())
+            self.assertLess(posiciones[1].x(), posiciones[2].x())
             self.assertEqual(len(ventana.etiquetas_diagnostico), 17)
             self.assertFalse(cajas[0].findChildren(QScrollArea))
             for etiqueta in ventana.etiquetas_diagnostico.values():
                 self.assertTrue(cajas[0].rect().contains(etiqueta.geometry()))
+        secciones['Ensayo automático'].click()
+        self.assertFalse(ventana.boton_pid.isVisible())
+        self.assertTrue(ventana.boton_cancelar.isVisible())
+        self.assertTrue(ventana.graficas['velocidad'].isVisible())
 
     def test_error_conexion_libera_controles(self):
         ventana = self.crear()

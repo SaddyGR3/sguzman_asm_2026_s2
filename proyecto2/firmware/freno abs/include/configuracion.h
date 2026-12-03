@@ -103,6 +103,21 @@ constexpr float pidTauDerivadaS = 0.1f;
 constexpr uint32_t periodoPidUs = 20000;
 constexpr uint32_t intervaloMaximoPidUs = 100000;
 
+// Detector y actuacion separados. Actuacion deshabilitada por defecto hasta disponer de controles y pruebas fisicas.
+constexpr bool antibloqueoObservadorHabilitado = true;
+constexpr bool antibloqueoActuacionHabilitada = false;
+constexpr uint32_t antibloqueoLiberacionUs = 100000;
+constexpr int antibloqueoAflojeGrados = 2;
+constexpr uint32_t antibloqueoRecienteMinUs = 60000;
+constexpr uint32_t antibloqueoRecienteMaxUs = 100000;
+constexpr float antibloqueoAumentoPorSegundo = 1.0f;
+constexpr uint32_t antibloqueoVentanaUs = 200000;
+constexpr uint32_t antibloqueoToleranciaUs = 25000;
+constexpr uint32_t antibloqueoConfirmacionUs = 60000;
+constexpr uint32_t antibloqueoHuecoMaximoUs = 100000;
+constexpr float antibloqueoExcesoRpm = 50.0f;
+constexpr float antibloqueoMinimaPreviaRpm = 400.0f;
+
 // Control habilitado para probar el driver con IN1 en GPIO25 e IN2 a GND.
 // HIGH enciende y LOW apaga. Comprobar el funcionamiento en la maqueta.
 constexpr bool controlMotorHabilitado = true;

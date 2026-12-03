@@ -766,3 +766,71 @@ La reapertura comprueba versión, huellas y coherencia de métricas y prediccion
 Pasan las 99 pruebas de la aplicación, incluidas nueve nuevas sobre comprobación sin reajuste, independencia del modelo, modificación de reservadas, exportación portable, CSV y PNG/SVG, huellas, archivos corruptos o incoherentes, fallos de guardado y recuperación desde la interfaz. Se revisan visualmente la ventana recuperada y las gráficas exportadas y se ajusta el margen de su nota inferior para mantenerla separada del eje. Las rondas por UART ficticia y el resto de la aplicación mantienen sus pruebas.
 
 La primera versión de los seis pasos queda completa en software. Las duraciones, el contacto físico del freno, las velocidades iniciales, las esperas y la capacidad predictiva para el montaje actual quedan pendientes de comprobar con la maqueta. Se mantiene feat/muestreo-identificacion. No se modifica ni se carga el firmware y no se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Guía de ajustes propuestos para el antibloqueo
+
+El usuario solicita un Markdown para que el compañero con la maqueta sepa qué ajustar. Se crea documentos/AJUSTE_ANTIBLOQUEO.md en feat/antibloqueo. Se documentan 200 ms de observación, 50 RPM de exceso respecto de la caída de referencia, 60 ms de confirmación con lecturas nuevas y velocidad previa superior a 400 RPM. Son propuestas pendientes de implementación y validación física.
+
+La guía explica qué cambia al aumentar o reducir cada valor, la relación entre intervalo y umbral, las condiciones de habilitación y la conservación de la velocidad previa durante una caída. Incluye un procedimiento inicial como observador, síntomas para orientar el ajuste, datos que registrar y los parámetros de actuación e integral que todavía faltan definir. No se modifica código, no se carga firmware y no se crean commits, pushes o merges.
+
+
+Se agrega documentos/FUNCIONAMIENTO_ANTIBLOQUEO.md por solicitud del usuario. La guía de estudio desarrolla el propósito y la diferencia con el PID, la prioridad de órdenes en la misma ESP32, el cálculo del exceso de caída, las mediciones válidas, la confirmación, las etapas de intervención y el problema de la integral. Distingue reglas propuestas, valores provisionales y decisiones pendientes. Incluye ejemplos y un diagrama conceptual sin presentar el diseño como implementado. No se modifica código ni se realizan operaciones de publicación en Git.
+
+
+## 2 de diciembre de 2026 — Detector antibloqueo como observador
+
+El usuario autoriza continuar con el paso 2 del antibloqueo. Se implementa un detector sin actuación en feat/antibloqueo, conservando los cambios previos de documentación. Se agrega un módulo independiente del PID y del servo, integrado únicamente en los ensayos PID con motor apagado y frenado previo aplicado.
+
+El historial guarda hasta 64 lecturas nuevas y confiables. Compara la caída medida con la caída de referencia entre muestras separadas de 200 a 225 ms. Un exceso de al menos 50 RPM inicia un candidato que debe persistir 60 ms con datos nuevos. La velocidad previa debe superar 400 RPM al iniciar el candidato y esa habilitación se conserva durante su confirmación. Lecturas repetidas no avanzan el tiempo confirmado. Datos inválidos o antiguos, huecos mayores de 100 ms, falta de freno e historial insuficiente interrumpen la confirmación. Se admite el desbordamiento natural de micros y se reinicia ante tiempos que retroceden. Los márgenes temporales y umbrales son provisionales.
+
+Los eventos AB_OBS registran parámetros, candidatos, descartes y una detección por episodio. La detección incluye velocidades y referencias, exceso, intervalo real, tiempo confirmado, edad de la lectura y orden previa. El fin del episodio no afirma recuperación física. La captura Python existente guarda los eventos sin cambios de formato ni nuevos controles. Se actualizan AJUSTE_ANTIBLOQUEO.md y FUNCIONAMIENTO_ANTIBLOQUEO.md con las constantes, escalas, motivos y límites de esta versión.
+
+Pasan las pruebas de host completas. Las nuevas pruebas cubren confirmación, muestras repetidas, pérdidas, velocidad previa, tolerancia, datos no finitos y desbordamiento del reloj. Una integración con seis marcas y caída rápida detecta el episodio a 20 y 50 ms. Con reloj simulado, las órdenes al servo y los términos proporcional, integral y derivativo coinciden con el observador deshabilitado. Se verifica también el guardado real de sus eventos por el capturador en ambos periodos. Compila correctamente para esp32dev con PlatformIO.
+
+La liberación del freno, la coordinación de la integral, el regreso al PID, el rearme de actuación y los controles de aplicación siguen pendientes. Las pruebas de host no validan el comportamiento físico ni el efecto temporal de la transmisión serial, que deberá comprobarse en la maqueta. No se carga firmware ni se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Liberación temporal del antibloqueo
+
+El usuario autoriza el paso 3. Se agrega Intervencion como selector independiente del servo y del PID. Ante una detección confirmada ordena liberación completa durante un mínimo provisional de 200 ms. Después parte de cero y limita el aumento a una unidad normalizada por segundo, sin superar la petición actual del PID. Una reducción de esa petición no se retrasa. Al alcanzarla termina el retorno. La primera versión admite una intervención por ensayo y se reinicia con el siguiente.
+
+La integración selecciona una única orden final. Al iniciar la liberación pausa el PID conservando la integral y reiniciando sus tiempos y memoria derivativa. No sigue calculándolo durante la pausa ni integra el intervalo suspendido al reanudar. El diagnóstico identifica esa pausa como AB_LIBERACION. Se agregan eventos de parámetros, inicio de liberación, inicio y fin del retorno e integral conservada. Cancelaciones, fallos y fin del ensayo conservan prioridad. Si falta medición confiable al terminar la duración mínima, el manejo existente de pérdida de señal decide la recuperación o terminación sin devolver el control a partir de datos inválidos.
+
+Se mantiene antibloqueoActuacionHabilitada en false y el observador en true. La coordinación de la integral durante el regreso corresponde al paso 4 y sigue pendiente, al igual que el rearme automático y los controles de aplicación. Las constantes de duración y aumento y ambos documentos Markdown describen estos límites. Limitar la acción normalizada no elimina la cuantización del servo a grados enteros ni garantiza seguimiento de la curva después de una perturbación.
+
+Pasan las pruebas de host completas, incluidas las nuevas de duración de liberación, retorno limitado, petición decreciente, una intervención, reinicio, configuración inválida y desbordamiento del reloj. Con actuación habilitada solo en las pruebas, la integración verifica liberación del servo simulado a 20 y 50 ms, conservación de la integral durante la pausa, reanudación con dt cero y cancelación durante la liberación sin retorno posterior. La configuración por defecto conserva las salidas del observador anterior. Compila correctamente para esp32dev con PlatformIO.
+
+Los valores y la actuación física siguen pendientes de validar con la maqueta. No se carga firmware ni se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Coordinación de integral durante el retorno
+
+El usuario autoriza el paso 4 y aclara que los 200 ms de liberación completa se conservan como valores provisionales para ajustar con la maqueta. Se mantienen esa duración, el aumento máximo de una unidad por segundo y una intervención por ensayo. La actuación sigue deshabilitada por defecto, con los controles de aplicación pendientes del paso 5.
+
+Se agrega PID::Controlador::seguirAccion. Durante el retorno se reajusta I a la orden normalizada efectivamente enviada al servo menos la anticipación, P y D del cálculo vigente. Se usa la orden cuantizada a grados, sin afirmar posición física o fuerza medidas. El ajuste admite I entre menos uno y uno. Después de intervenir conserva ese rango incluso sin anticipación, para no borrar una compensación negativa en el cálculo siguiente. Un ensayo nuevo recupera el comportamiento inicial. Ki no se modifica y puede ser cero, en cuyo caso el ajuste externo actúa como una compensación sin descarga por integración.
+
+El retorno solo finaliza cuando la orden seleccionada alcanzó la petición del PID y la salida limitada coordinada coincide con la orden enviada dentro de una tolerancia numérica de una millonésima. Si los límites de I impiden esa coincidencia, permanece el retorno limitado. La coordinación se aplica únicamente en los cálculos efectivos del PID. Una pérdida de medición pausa también el reloj de la rampa para no acumular un aumento de frenado durante el tiempo sin datos. Cancelaciones y fallos mantienen prioridad.
+
+Se agregan eventos de seguimiento de I, límite y residuo al iniciar o terminar el retorno y al cambiar la condición de límite. El diagnóstico distingue AB_RETORNO de AB_LIBERACION. Las dos guías explican el cálculo con un ejemplo, la persistencia de la compensación, los límites, las escalas de eventos y la validación pendiente.
+
+Pasan las pruebas de host completas. Las nuevas pruebas comprueban seguimiento con anticipación, P y D, compensación negativa conservada al siguiente cálculo, Ki nulo, límites sin coincidencia, entradas inválidas, pausa y reinicio. La selección exige compatibilidad para finalizar y pausa el avance de la rampa ante un hueco de medición. La integración con actuación habilitada solo en las pruebas verifica el reajuste de I y la coincidencia de salida y orden al comenzar el retorno a 20 y 50 ms. Se conservan las pruebas de liberación y cancelación y la igualdad de salidas del modo observador. Compila correctamente para esp32dev con PlatformIO.
+
+La validación física sigue pendiente. No se carga firmware ni se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Controles y revisión de capturas del antibloqueo
+
+El usuario autoriza el paso 5. La aplicación de escritorio agrega el grupo Antibloqueo con Desactivado, Solo observar y Actuar. Ofrece observación, tolerancia, confirmación, hueco máximo, exceso de RPM, velocidad previa mínima, duración de liberación y aumento durante el regreso. Se conservan los valores provisionales de 200 ms de liberación completa y una unidad de acción por segundo. La placa arranca como observador y conectar la aplicación solo consulta sus valores, sin activar ni reenviar configuraciones anteriores.
+
+El firmware incorpora ajustes en RAM y comandos de consulta, borrador y aplicación. Valida el conjunto antes de sustituir la configuración vigente. Rechaza cambios durante ensayos y conserva los ajustes anteriores ante un error. Cancelar descarta el borrador. El arranque recupera los valores de configuracion.h. Cada confirmación se transmite en un bloque AB_CFG de versión 1 con nueve campos, y el inicio del ensayo registra también ese conjunto. No cambia el formato de diagnóstico o de los CSV.
+
+Banco valida rangos y coherencia, envía el lote sin intercalar órdenes y espera un bloque completo sin campos duplicados. Rechazo, respuesta distinta, falta de respuesta durante cinco segundos, reinicio y desconexión impiden dar el envío por confirmado. La interfaz distingue valores elegidos, enviados y confirmados. Bloquea el inicio mientras un cambio queda pendiente o en error y conserva cancelación y consultas. Los cambios se impiden durante rondas. Los controles no se aplican a la simulación de planta existente.
+
+El panel muestra fase, detecciones y liberaciones por separado. La ventana de revisión abre los eventos de la captura actual o de otra carpeta, traduce valores y unidades y muestra archivo, tiempo, detalle y código original. Conserva los reinicios y comienzos de ensayo y avisa cuando una captura antigua no registra eventos del antibloqueo. No altera archivos ni envía órdenes al revisar. La ronda de periodos conserva el conjunto confirmado en su JSON y la comparación advierte diferencias de antibloqueo entre capturas nuevas o configuraciones ausentes en una de ellas.
+
+Pasan las 108 pruebas de la aplicación, incluidas nueve nuevas de rangos, bloques incompletos o duplicados, envío y bloqueo, rechazo, tiempo agotado, reinicio, cola ocupada, simulación, resumen, lectura portable y antigua, comparación y controles nativos. Se actualizan las pruebas de conexión para consultar también el antibloqueo y guardar la confirmación en CSV. Pasan las pruebas de host completas del firmware, con nuevas comprobaciones de aplicación atómica, valores rechazados, cancelación y ensayo activo. Compila correctamente para esp32dev con PlatformIO.
+
+Una UART ficticia conectada al firmware C++ completo en host recorre aplicación, comandos de borrador, aplicación en la placa simulada, confirmación y CSV. Comprueba el cambio confirmado a Actuar y un umbral distinto, sin hardware. Se revisan visualmente los controles y la tabla de eventos con datos de prueba. Se actualizan ESCRITORIO.md y las dos guías del antibloqueo.
+
+La primera versión de los pasos 1 a 5 queda implementada en software. El paso 6 requiere la maqueta para validar umbrales, tiempos, sensor, servo y utilidad física. Esta versión sigue limitada a una intervención por ensayo. No se carga firmware ni se crean ramas, commits, pushes o merges.

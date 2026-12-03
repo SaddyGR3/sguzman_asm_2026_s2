@@ -269,7 +269,12 @@ class PruebasPanel(unittest.TestCase):
             esperar(lambda:banco.ultimo.get('modo')=='CANCELADO')
             post('desconectar',{})
             self.assertFalse(banco.estado_actual()['activo'])
-            carpeta=Path(estado['carpeta'])
+            from catalogo_capturas import resolver_carpeta_captura
+            carpeta = Path(banco.estado_actual()['carpeta'])
+            provisional = Path(estado['carpeta'])
+            self.assertEqual(carpeta.name, f'sin-ensayos_{provisional.name}')
+            self.assertFalse(provisional.exists())
+            self.assertEqual(resolver_carpeta_captura(provisional), carpeta)
             for nombre in ('datos_1.csv','eventos_1.csv','diagnostico_1.csv','serial.txt','metadatos.json'):
                 self.assertTrue((carpeta/nombre).stat().st_size)
             meta=json.loads((carpeta/'metadatos.json').read_text())

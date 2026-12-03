@@ -83,6 +83,43 @@ def evaluar(fijo, regional):
                 avisos=par['avisos'] + ['El salto se estima con diagnóstico de 100 ms alrededor del cambio; puede omitir picos breves.'])
 
 
+def resumir_ronda_regiones(carpeta, ronda):
+    """Compara cada par sobre sus instantes comunes y conserva las seis filas."""
+    ensayos = cargar_captura(carpeta)
+    corridas = ronda['corridas']
+    if len(corridas) != 6:
+        raise ValueError('La ronda regional requiere seis corridas.')
+    filas, avisos = [], []
+    for indice in range(0, len(corridas), 2):
+        par = indice // 2 + 1
+        elegidos = []
+        for esperado, corrida in enumerate(corridas[indice:indice + 2]):
+            candidatos = [e for e in ensayos if e.numero == corrida['numero']
+                          and e.inicio_ms == corrida['inicio_ms']]
+            ensayo = candidatos[0] if len(candidatos) == 1 else None
+            rpm = ensayo.configuracion.get('RPM_INICIAL_X100') if ensayo else None
+            filas.append(dict(par=par, ensayo=corrida['numero'], regional=bool(esperado),
+                              rpm_inicial=rpm / 100 if rpm is not None else None,
+                              mae=None, rmse=None, cobertura=None, cobertura_comun=None))
+            if (ensayo and ensayo.final == corrida['final']
+                    and ensayo.configuracion.get('PID_REGION_MODO') == esperado
+                    and ensayo.configuracion.get('PID_PERIODO_US') == corrida['periodo_ms'] * 1000):
+                elegidos.append(ensayo)
+        if len(elegidos) != 2:
+            avisos.append(f'Par {par} · faltan datos o confirmaciones de uno de los ensayos.')
+            continue
+        try:
+            comparacion = comparar(*elegidos)
+        except ValueError as exc:
+            avisos.append(f'Par {par} · {exc}')
+            continue
+        for fila, metricas in zip(filas[-2:], comparacion['metricas']):
+            fila.update(metricas, cobertura_comun=comparacion['cobertura_comun'])
+        avisos.extend(f'Par {par} · {aviso}' for aviso in comparacion['avisos']
+                      if aviso != 'Ambos ensayos usan el mismo periodo nominal.')
+    return dict(filas=filas, avisos=avisos)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('fijas', type=Path, help='carpeta con una corrida PID de ganancias fijas')

@@ -1,4 +1,4 @@
-"""Secuencia de dos ensayos, gobernada por confirmaciones de la ESP32."""
+"""Secuencia de ensayos PID gobernada por confirmaciones de la ESP32."""
 import math
 import time
 
@@ -6,6 +6,8 @@ FINES = {'ENSAYO_PID_FIN_BAJA_RPM', 'ENSAYO_PID_FIN_PARADA'}
 
 
 class RondaPeriodos:
+    cantidad = 2
+
     def __init__(self, enviar, guardar, reloj=time.monotonic):
         self.enviar = enviar
         self.guardar = guardar
@@ -27,7 +29,7 @@ class RondaPeriodos:
 
     def estado(self):
         return dict(id=self.identificador, activa=self.activa, fase=self.fase,
-                    periodo_ms=(20, 50)[self.indice], configuracion=dict(self.configuracion),
+                    periodo_ms=self._periodo(), configuracion=dict(self.configuracion),
                     corridas=[dict(c) for c in self.corridas], motivo=self.motivo)
 
     def _guardar(self):
@@ -52,21 +54,36 @@ class RondaPeriodos:
         self.ultima_rpm = None
         self._configurar()
 
+    def _periodo(self):
+        return (20, 50)[self.indice]
+
+    def _configuracion_adicional(self):
+        return {}, ()
+
+    def _datos_corrida(self):
+        return dict(periodo_ms=self._periodo())
+
+    def _completar(self):
+        self.fase = 'COMPLETADA'
+        self.activa = False
+        self._guardar()
+
     def _configurar(self):
         c = self.configuracion
-        periodo = (20, 50)[self.indice]
+        periodo = self._periodo()
+        esperados, ordenes = self._configuracion_adicional()
         self.fase = 'CONFIGURANDO'
         self.limite = self.reloj() + 5
         self.pendientes = dict(PID_PERIODO_US=periodo * 1000,
             REFERENCIA_TIPO=0 if c['curva'] == 'lineal' else 1,
             ENSAYO_DURACION_MS=c['duracion_ms'], PERFIL_INICIO_RPM=c['perfil_rpm'],
-            **{'PID_' + k.upper() + '_X1000000': round(c[k] * 1000000) for k in ('kp', 'ki', 'kd')})
+            **{'PID_' + k.upper() + '_X1000000': round(c[k] * 1000000) for k in ('kp', 'ki', 'kd')}, **esperados)
         self._guardar()
         if not self.activa:
             return
         for orden in ('periodo' + str(periodo), 'curva_' + c['curva'],
                       'tiempo' + str(c['duracion_ms']), 'perfil_' + str(c['perfil_rpm']),
-                      *[k + format(c[k], '.6f') for k in ('kp', 'ki', 'kd')]):
+                      *[k + format(c[k], '.6f') for k in ('kp', 'ki', 'kd')], *ordenes):
             self.enviar(orden)
 
     def abortar(self, motivo):
@@ -100,8 +117,7 @@ class RondaPeriodos:
                 if self.activa:
                     self.enviar('auto_pid')
         elif self.fase == 'ESPERANDO INICIO' and tipo == 'ENSAYO_PID_INICIO':
-            self.corridas.append(dict(periodo_ms=(20, 50)[self.indice], numero=int(valor),
-                                      inicio_ms=float(tiempo_ms)))
+            self.corridas.append(dict(self._datos_corrida(), numero=int(valor), inicio_ms=float(tiempo_ms)))
             self.ultima_rpm = None
             self.fase = 'ENSAYO'
             self.limite = self.reloj() + self.configuracion['duracion_ms'] / 1000 + 7
@@ -113,7 +129,7 @@ class RondaPeriodos:
             self.corridas[-1].update(final=tipo, fin_ms=float(tiempo_ms))
             self.fin_recibido = self.reloj()
             self.reposo_desde = None
-            self.fase = 'ESPERANDO REPOSO' if self.indice == 0 else 'FINALIZANDO'
+            self.fase = 'ESPERANDO REPOSO' if self.indice + 1 < self.cantidad else 'FINALIZANDO'
             self.limite = self.reloj() + 15
             self._guardar()
 
@@ -135,9 +151,7 @@ class RondaPeriodos:
             self.reposo_desde = None
             return
         if self.fase == 'FINALIZANDO':
-            self.fase = 'COMPLETADA'
-            self.activa = False
-            self._guardar()
+            self._completar()
             return
         baja = (datos.get('estado_medicion') == 'RECIENTE' and
                 isinstance(rpm, (float, int)) and math.isfinite(rpm) and 0 <= rpm <= 100)
@@ -161,5 +175,5 @@ class RondaPeriodos:
             self.abortar('Se agotó la espera en ' + self.fase.lower() + '.')
         elif (self.fase == 'ESPERANDO REPOSO' and self.reposo_desde is not None
                 and ahora - self.reposo_desde >= 3 and ahora - self.fin_recibido >= 3):
-            self.indice = 1
+            self.indice += 1
             self._configurar()

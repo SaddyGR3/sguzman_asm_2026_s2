@@ -197,13 +197,12 @@ class PruebasExperimentosQt(unittest.TestCase):
 
     def test_carga_seleccion_T_todas_y_cancelacion(self):
         from escritorio.ventana_analisis import VentanaAnalisis
-        from PySide6.QtWidgets import QFileDialog
         with tempfile.TemporaryDirectory() as d:
             escribir_captura(Path(d))
             v = VentanaAnalisis()
             self.addCleanup(self.cerrar, v)
             self.assertEqual(v.pestanas.tabText(2), 'Experimentos')
-            with patch.object(QFileDialog, 'getExistingDirectory', return_value=d):
+            with patch('escritorio.ventana_analisis.elegir_captura', return_value=d):
                 v.boton_cargar_experimentos.click()
             self.assertEqual(v.tabla_experimentos.rowCount(), 2)
             self.assertEqual(v.tabla_experimentos.currentRow(), 1)
@@ -219,7 +218,7 @@ class PruebasExperimentosQt(unittest.TestCase):
             self.assertEqual(v.metricas_experimentos[0]['rmse'], 40)
             for canvas in (v.canvas_experimentos, v.canvas_barras_experimentos):
                 canvas.draw()
-            with patch.object(QFileDialog, 'getExistingDirectory', return_value=''):
+            with patch('escritorio.ventana_analisis.elegir_captura', return_value=''):
                 v.cargar_experimentos()
             self.assertEqual(len(v.corridas_experimentos), 2)
 
