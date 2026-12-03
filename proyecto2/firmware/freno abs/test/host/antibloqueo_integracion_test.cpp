@@ -27,6 +27,12 @@ void avanzar(uint32_t us,uint32_t periodo){
 void comando(const std::string &s){Serial.entrada=s+"\n";loop();}
 void probarPrioridadPulso() {
   comando("tiempo6000");
+  comando("alta_kp0.00001");
+  comando("baja_kp0.00002");
+  comando("region_umbral990");
+  comando("region_banda10");
+  comando("region_on");
+  assert(ControlPID::regionesHabilitadas());
   comando("pert500,50,3");
   comando("preparar");
   avanzar(64000,8000);
@@ -46,6 +52,16 @@ void probarPrioridadPulso() {
     assert(Serial.salida.find(",PERT_FIN,") == std::string::npos);
     avanzar(550000, 12000);
     assert(Serial.salida.find(",PERT_FIN,") == std::string::npos);
+    const auto retorno = Serial.salida.find(",AB_RETORNO_FIN,");
+    const auto baja = Serial.salida.find(",PID_REGION_CAMBIO,0");
+    assert(retorno != std::string::npos && baja != std::string::npos && retorno < baja);
+    const std::string pausaI = ",AB_I_PAUSA_X1000000,";
+    const std::string retornoI = ",AB_I_RETORNO_X1000000,";
+    const auto pausa = Serial.salida.find(pausaI);
+    const auto regreso = Serial.salida.find(retornoI);
+    assert(pausa != std::string::npos && regreso != std::string::npos);
+    assert(std::stoi(Serial.salida.substr(pausa + pausaI.size())) ==
+           std::stoi(Serial.salida.substr(regreso + retornoI.size())));
     return;
   }
   std::cerr << Serial.salida;
