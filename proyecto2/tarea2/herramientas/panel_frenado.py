@@ -48,12 +48,24 @@ def limpiar(objeto):
 def validar_comando(comando):
     if not isinstance(comando,str): raise ValueError('Comando invalido')
     if comando in {'preparar','pid','cancelar','estado','v','?','motor_off','motor_on',
-                   '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias','perfil','perfil_1300','perfil_1100','periodo_pid','periodo20','periodo50'}: return comando
+                   '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias','perfil','perfil_1300','perfil_1100','periodo_pid','periodo20','periodo50',
+                   'regiones','region_on','region_off'}: return comando
     if comando in {'curva_'+c for c in CURVAS}: return comando
     ganancia = re.fullmatch(r'(kp|ki|kd)([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)', comando)
     if ganancia:
         valor = float(ganancia[2])
         if math.isfinite(valor) and 0 <= valor <= {'kp': .1, 'ki': .1, 'kd': .01}[ganancia[1]]:
+            return comando
+    region_ganancia = re.fullmatch(r'(alta|baja)_(kp|ki|kd)([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)', comando)
+    if region_ganancia:
+        valor = float(region_ganancia[3])
+        if math.isfinite(valor) and 0 <= valor <= {'kp': .1, 'ki': .1, 'kd': .01}[region_ganancia[2]]:
+            return comando
+    region_limite = re.fullmatch(r'region_(umbral|banda)(\d+)', comando)
+    if region_limite:
+        valor = int(region_limite[2])
+        if (region_limite[1] == 'umbral' and 200 <= valor <= 1200) or (
+                region_limite[1] == 'banda' and 10 <= valor <= 200):
             return comando
     patron = re.fullmatch(r'(g|p|fijo|auto_fijo|tiempo)(\d+)',comando)
     if patron:
@@ -90,6 +102,8 @@ class Banco:
         self.intervalos_medicion=None
         self.ganancias_pid={}
         self.confirmaciones_ganancias_pid={}
+        self.regiones_pid={}
+        self.confirmaciones_regiones_pid={}
         self.perfil_inicio_rpm=None
         self.confirmacion_perfil=None
         self.periodo_pid_us=None
@@ -148,6 +162,8 @@ class Banco:
                 raise ValueError('Espera la confirmación de las tres ganancias PID.')
             if not any(self.ganancias_pid.values()):
                 raise ValueError('Se necesitan ganancias PID activas para la ronda.')
+            if self.regiones_pid.get('modo') == 1:
+                raise ValueError('La ronda de periodos requiere region_off antes de iniciar.')
             c = dict(self.ganancias_pid, perfil_rpm=self.perfil_inicio_rpm,
                      curva=opciones.get('curva'), duracion_ms=opciones.get('duracion_ms'))
             if c['curva'] not in ('lineal', 'exponencial') or type(c['duracion_ms']) is not int or not 1000 <= c['duracion_ms'] <= 30000:
@@ -249,6 +265,24 @@ class Banco:
                             self.confirmacion_periodo_pid = self.secuencia + 1
                     except ValueError:
                         pass
+                eventos_region = {'PID_REGION_MODO': 'modo', 'PID_REGION_UMBRAL_RPM': 'umbral_rpm',
+                                  'PID_REGION_BANDA_RPM': 'banda_rpm', 'PID_REGION_CAMBIO': 'activa'}
+                if len(fila) >= 3 and fila[1] in eventos_region:
+                    try:
+                        clave = eventos_region[fila[1]]
+                        self.regiones_pid[clave] = int(fila[2])
+                        self.confirmaciones_regiones_pid[clave] = self.secuencia + 1
+                    except ValueError:
+                        pass
+                for zona in ('ALTA', 'BAJA'):
+                    for clave in ('KP', 'KI', 'KD'):
+                        if len(fila) >= 3 and fila[1] == f'PID_{zona}_{clave}_X1000000':
+                            try:
+                                nombre = f'{zona.lower()}_{clave.lower()}'
+                                self.regiones_pid[nombre] = int(fila[2]) / 1000000
+                                self.confirmaciones_regiones_pid[nombre] = self.secuencia + 1
+                            except ValueError:
+                                pass
                 if len(fila) >= 3 and fila[1] == 'PERFIL_INICIO_RPM':
                     try:
                         valor = int(fila[2])
@@ -333,6 +367,8 @@ class Banco:
             return limpiar(dict(fuente=self.fuente,curva=self.curva,conexion=self.estado,error=self.error,
                 marcas_por_vuelta=self.marcas_por_vuelta,intervalos_medicion=self.intervalos_medicion,
                 ganancias_pid=self.ganancias_pid,confirmaciones_ganancias_pid=self.confirmaciones_ganancias_pid,
+                regiones_pid=self.regiones_pid,
+                confirmaciones_regiones_pid=self.confirmaciones_regiones_pid,
                 perfil_inicio_rpm=self.perfil_inicio_rpm,confirmacion_perfil=self.confirmacion_perfil,
                 periodo_pid_us=self.periodo_pid_us,confirmacion_periodo_pid=self.confirmacion_periodo_pid,
                 resumen_ensayo=self.resumen_ensayo,ronda_periodos=self.ronda.estado(),
@@ -377,6 +413,8 @@ class Banco:
                 self.marcas_por_vuelta=None; self.intervalos_medicion=None
                 self.ganancias_pid={}
                 self.confirmaciones_ganancias_pid={}
+                self.regiones_pid={}
+                self.confirmaciones_regiones_pid={}
                 self.perfil_inicio_rpm=None
                 self.confirmacion_perfil=None
                 self.periodo_pid_us=None
@@ -441,11 +479,14 @@ class Banco:
                             with self.lock:
                                 self.ganancias_pid = {}
                                 self.confirmaciones_ganancias_pid = {}
+                                self.regiones_pid = {}
+                                self.confirmaciones_regiones_pid = {}
                                 self.perfil_inicio_rpm = None
                                 self.confirmacion_perfil = None
                                 self.periodo_pid_us = None
                                 self.confirmacion_periodo_pid = None
                             self.enviar('ganancias')
+                            self.enviar('regiones')
                             self.enviar('perfil')
                             self.enviar('periodo_pid')
                         if linea.startswith(('#ESTADO,','#READY','#HELP')): self.evento(linea)
@@ -481,7 +522,7 @@ class Banco:
                     self.ronda.abortar('Ronda cancelada por el operador.')
                     self.identificacion.abortar('Ronda cancelada por el operador.')
                     return
-                if comando not in ('estado', 'ganancias', 'perfil', 'periodo_pid', '?', 'v'):
+                if comando not in ('estado', 'ganancias', 'regiones', 'perfil', 'periodo_pid', '?', 'v'):
                     raise ValueError('Hay una ronda en curso. Cancélala antes de modificar el ensayo.')
             if isinstance(comando,str) and comando.startswith('curva_'):
                 validar_comando(comando)
@@ -489,6 +530,8 @@ class Banco:
                     raise ValueError('El coseno sigue disponible solo en simulacion')
             if isinstance(comando, str) and (comando == 'ganancias' or comando.startswith(('kp','ki','kd'))) and self.fuente != 'ESP32':
                 raise ValueError('Las ganancias en tiempo de ejecución requieren la ESP32; configura la simulación antes de iniciarla')
+            if isinstance(comando, str) and (comando == 'regiones' or comando.startswith(('region_', 'alta_', 'baja_'))) and self.fuente != 'ESP32':
+                raise ValueError('El control por regiones requiere la ESP32.')
             if comando in ('periodo_pid', 'periodo20', 'periodo50') and self.fuente != 'ESP32':
                 raise ValueError('El periodo configurable requiere la ESP32. La simulación conserva 20 ms.')
             if comando in ('perfil', 'perfil_1300', 'perfil_1100') and self.fuente != 'ESP32':

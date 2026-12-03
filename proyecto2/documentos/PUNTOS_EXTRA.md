@@ -22,6 +22,7 @@ Después, el PID compara la velocidad medida con la deseada y aumenta o reduce e
 | Freno fijo | Mantiene un ángulo elegido durante el ensayo |
 | Control PID | Calcula la acción con un periodo nominal de 20 ms. Las ganancias iniciales son Kp 0,005, Ki 0,004 y Kd cero |
 | Ajuste de ganancias | Permite cambiarlas desde la aplicación entre ensayos |
+| Control por regiones | Selecciona dos juegos de ganancias por RPM validada con histéresis; está apagado por defecto. La conmutación se comprobó físicamente; la mejora frente a ganancias fijas aún no es repetible |
 | Curvas de velocidad deseada | Recta, que baja a ritmo constante, y exponencial, que baja más rápido al inicio y más despacio al final. Ambas parten de la velocidad inicial medida y llegan a cero al terminar el tiempo elegido |
 | Servo | Usa un rango automático de 32 a 45 grados, donde 45 libera el freno |
 | Aplicación | Muestra gráficas, controla ensayos y guarda datos, eventos y diagnóstico |
@@ -35,7 +36,7 @@ El PID conserva temporalmente la última acción ante una lectura inválida. Pue
 
 ### 3. Qué falta comprobar antes de priorizar extras
 
-Las capturas locales disponibles llegan hasta el 28 de noviembre por la mañana y no registran seis ventanas. Hay cambios posteriores en el servo, el modelo y el firmware que necesitan datos actuales.
+Hay capturas reales del 2 de diciembre que registran seis ventanas y el PI vigente. También hay corridas PID regionales con transición confirmada. Sus errores cambian entre repeticiones y tramos de velocidad; falta demostrar una mejora regional repetible y comprobar que el modelo y la referencia siguen siendo adecuados para el montaje actual. Ver la [guía de ganancias por regiones](GUIA_GANANCIAS_POR_REGIONES.md) para la configuración y los resultados.
 
 | Pendiente | Qué permitiría darlo por comprobado |
 |---|---|
@@ -129,7 +130,7 @@ Se conservarían controlador, curva y velocidades iniciales para observar cómo 
 
 **Cómo comprobarlo.** Comparar ganancias fijas y por regiones con la misma curva. Medir error por zona y saltos de acción durante la transición.
 
-**La dificultad.** La función actual reinicia el controlador y rechaza cambios en marcha. Hay que diseñar otra transición y ajustar las ganancias físicamente.
+**Primera versión implementada.** El firmware selecciona dos juegos de ganancias según RPM validada, con banda de histéresis y transición que conserva la memoria del PID. Los comandos permiten configurar ambos juegos entre ensayos y elegir modo fijo o regional; los eventos registran la configuración y cada cambio. La guía de configuración y comparación está en [GUIA_GANANCIAS_POR_REGIONES.md](GUIA_GANANCIAS_POR_REGIONES.md). Falta ajustar ganancias con ensayos físicos y demostrar una diferencia repetible frente al modo fijo.
 
 Es posible, pero requiere más ajuste del que sugiere agregar un simple condicional. Las curvas distintas y la anticipación actual no cumplen este extra.
 
@@ -194,7 +195,7 @@ Carpeta `proyecto2/tarea2/`.
 | `matlab/modelar_giro_libre.m` | Ajuste y validación del modelo sin freno |
 | `matlab/caracterizar_angulos_freno.m` | Estimación del efecto de cada ángulo de frenado |
 
-La revisión corresponde al código del 1 de diciembre de 2026, commit `33e6805`.
+La revisión inicial correspondía al código del 1 de diciembre de 2026, commit `33e6805`. Las primeras versiones de periodos y regiones se añadieron después.
 
 ### 11. Orden recomendado de trabajo
 
@@ -204,9 +205,9 @@ La revisión corresponde al código del 1 de diciembre de 2026, commit `33e6805`
 | 2 | Cerrar los requisitos básicos | Datos actuales. Medio | Modelo validado, referencia alcanzable, ajuste justificado y doce corridas comparables |
 | 3 | Comparar dos periodos | Base funcional. Bajo a medio | Dos configuraciones justificadas y comparación física con datos |
 | 4 | Integrar identificación semiautomática | Protocolos y scripts actualizados. Medio | Adquisición y ajuste coordinados, más predicción sobre una corrida nueva |
-| 5 | Considerar perturbaciones o regiones | Mecanismo repetible o evidencia de diferencias por velocidad. Variable | Comparación que muestre la función y sus límites |
+| 5 | Validar regiones o considerar perturbaciones | Datos físicos comparables o mecanismo repetible. Variable | Comparación que muestre la función y sus límites |
 | 6 | Considerar antibloqueo | Medición confiable y escenario defendible. Alto | Detección y alivio comprobados, con revisión de falsos disparos |
 
 Para los extras se recomiendan tres repeticiones por configuración. Es una propuesta para dar solidez a la comparación, no una exigencia textual adicional de la sección 4. Las corridas base pueden reutilizarse si sus condiciones coinciden.
 
-La propuesta es elegir primero comparación de periodos y después identificación semiautomática. Perturbaciones tendría sentido si ya hay un mecanismo preparado y comprobable. Es preferible terminar menos extras con resultados claros. Este documento propone cómo hacerlo y no da ninguno por implementado o validado.
+La propuesta es cerrar primero las comparaciones de periodos y regiones y después la identificación semiautomática. Perturbaciones tendría sentido si ya hay un mecanismo preparado y comprobable. El código de un extra puede estar implementado sin que su desempeño físico esté validado.

@@ -65,6 +65,40 @@ void procesarComando(const char *comando) {
     ControlPID::informarGanancias();
     return;
   }
+  if (strcmp(comando, "regiones") == 0) {
+    ControlPID::informarRegiones();
+    return;
+  }
+  if (strcmp(comando, "region_on") == 0 || strcmp(comando, "region_off") == 0) {
+    ControlPID::configurarModoRegiones(strcmp(comando, "region_on") == 0);
+    return;
+  }
+  if (strncmp(comando, "region_umbral", 13) == 0 || strncmp(comando, "region_banda", 12) == 0) {
+    const bool esUmbral = comando[7] == 'u';
+    int valor;
+    const char *texto = comando + (esUmbral ? 13 : 12);
+    ControlPID::configurarLimitesRegiones(
+        esUmbral ? (leerEntero(texto, valor) ? valor : -1) : ControlPID::leerUmbralRpm(),
+        esUmbral ? ControlPID::leerBandaRpm() : (leerEntero(texto, valor) ? valor : -1));
+    return;
+  }
+  if (strncmp(comando, "alta_", 5) == 0 || strncmp(comando, "baja_", 5) == 0) {
+    const bool alta = comando[0] == 'a';
+    const char *texto = comando + 5;
+    if (strncmp(texto, "kp", 2) != 0 && strncmp(texto, "ki", 2) != 0 && strncmp(texto, "kd", 2) != 0) {
+      Registro::emitirEvento("PID_REGION_RECHAZADA", 2, micros());
+      return;
+    }
+    const ControlPID::Ganancia tipo = texto[1] == 'p' ? ControlPID::Ganancia::Kp :
+        texto[1] == 'i' ? ControlPID::Ganancia::Ki : ControlPID::Ganancia::Kd;
+    texto += 2;
+    char *final = nullptr;
+    errno = 0;
+    const float valor = strtof(texto, &final);
+    const bool valido = final != texto && *final == '\0' && errno != ERANGE;
+    ControlPID::configurarGananciaRegion(alta, tipo, valido ? valor : NAN);
+    return;
+  }
   if (strncmp(comando, "kp", 2) == 0 || strncmp(comando, "ki", 2) == 0 ||
       strncmp(comando, "kd", 2) == 0) {
     const ControlPID::Ganancia tipo = comando[1] == 'p' ? ControlPID::Ganancia::Kp :

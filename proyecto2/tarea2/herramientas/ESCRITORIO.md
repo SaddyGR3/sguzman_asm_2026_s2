@@ -26,7 +26,7 @@ En GNOME, si el esquema local de `xsettings` carece de la clave `antialiasing`, 
 4. Pulsa Consultar estado. Las órdenes y respuestas aparecen en Eventos y órdenes.
 5. Elige duración y ángulo, por ejemplo seis segundos y 30 grados, y pulsa Iniciar ciclo fijo. Con el firmware actualizado, el motor corta a 1400 RPM y el freno inicia al bajar a 1300 RPM. La referencia lineal o exponencial se escala con las RPM medidas en ese instante.
 
-Los botones Encender motor y Apagar motor están en Control manual y calibración. Se conserva el campo para otros comandos y el diagnóstico GPIO34. El ensayo automático mantiene el rango de 15 a 45 grados y la calibración manual conserva de 0 a 90 grados. Las ganancias físicas permanecen en el firmware, sin cambiarlas desde esta ventana.
+Los botones Encender motor y Apagar motor están en Control manual y calibración. Se conserva el campo para otros comandos y el diagnóstico GPIO34. El ensayo automático mantiene el rango de 15 a 45 grados y la calibración manual conserva de 0 a 90 grados. Las ganancias físicas se configuran desde **Ganancias PID** o **Ganancias por regiones** entre ensayos y requieren confirmación de la ESP32.
 
 ## Probar sin maqueta
 
@@ -57,6 +57,12 @@ Las aperturas y cierres de fuente, la búsqueda USB y la compilación de la simu
 ## Verificación
 
 Las pruebas de escritorio usan Qt fuera de pantalla y puertos simulados. Comprueban el ciclo completo de la planta ficticia, CSV con descenso libre, exportación PNG, pausa, selección de puerto, recuperación de errores y confirmación de cancelación. No certifican una nueva prueba física del motor o del sensor.
+
+## Ganancias por regiones de velocidad
+
+En **Ganancias por regiones**, ajustar umbral, histéresis y Kp/Ki/Kd de velocidad alta y baja con la ESP32 conectada y el ensayo detenido. **Guardar regiones** desactiva el modo regional, envía los ocho valores y deja visibles las confirmaciones de la placa. Cuando coincidan con los campos, pulsar **Activar regiones**. **Usar ganancias fijas** vuelve al juego Kp/Ki/Kd de **Ganancias PID**. La selección regional no se aplica a la simulación.
+
+La primera configuración muestra el preset experimental de 800 ± 50 RPM: alta 0,005/0,004/0 y baja 0,005/0,008/0 (Kp/Ki/Kd). La sintonía, las corridas físicas y sus límites están descritos en [la guía de ganancias por regiones](../../documentos/GUIA_GANANCIAS_POR_REGIONES.md).
 
 ## Comparar periodos de cálculo del PID
 

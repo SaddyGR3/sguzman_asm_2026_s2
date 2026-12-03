@@ -31,6 +31,8 @@ class Controlador {
  public:
   Controlador();
   bool configurar(const Parametros &parametros);
+  // Cambia P/I/D sin borrar tiempos, derivada ni integral durante un ensayo.
+  bool cambiarGanancias(float kp, float ki, float kd);
   void reiniciar();
   // Pausa sin integrar datos falsos ni perder la integral aprendida.
   void suspenderMedicion();
@@ -45,5 +47,6 @@ class Controlador {
   bool configurado_ = false, temporizado_ = false, hayMuestra_ = false;
   uint32_t ultimoCalculoUs_ = 0, ultimaMuestraUs_ = 0, omitidos_ = 0;
   float ultimaRpm_ = 0, derivadaFiltrada_ = 0, integral_ = 0;
+  bool ultimaAnticipada_ = false;
 };
 }

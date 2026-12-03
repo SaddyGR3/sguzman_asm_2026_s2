@@ -82,7 +82,11 @@ python3 -m venv /tmp/asm-panel-venv
 /tmp/asm-panel-venv/bin/python panel_frenado.py
 ```
 
-Cierra PlatformIO Serial Monitor y cualquier programa que tenga abierto el puerto. Selecciona ESP32, busca o escribe el puerto y conecta. Se usa 115200 baudios. Abrir el puerto puede reiniciar algunas placas. El panel no envía `r`, no habilita el motor y no cambia las ganancias de la placa. Los campos Kp, Ki y Kd solo pertenecen a la simulación.
+Cierra PlatformIO Serial Monitor y cualquier programa que tenga abierto el puerto. Selecciona ESP32, busca o escribe el puerto y conecta. Se usa 115200 baudios. Abrir el puerto puede reiniciar algunas placas. Al conectar, el panel no envía `r`, no habilita el motor y no cambia las ganancias de la placa. Los campos Kp, Ki y Kd de Fuente de datos pertenecen solo a la simulación.
+
+### Ganancias por regiones de velocidad
+
+Abre **Ganancias PID por regiones** con la ESP32 conectada y el ensayo detenido. Ajusta el umbral, la histéresis y Kp/Ki/Kd de cada zona. **Guardar regiones** envía primero `region_off` y después los ocho valores; muestra lo confirmado por la placa. Cuando todos coincidan, pulsa **Activar regiones**. **Usar ganancias fijas** vuelve al juego PID fijo. Estos controles no se habilitan en la simulación ni durante una corrida. El preset experimental muestra 800 ± 50 RPM, alta 0,005/0,004/0 y baja 0,005/0,008/0 (Kp/Ki/Kd); sus resultados físicos y límites están en [la guía](../../../documentos/GUIA_GANANCIAS_POR_REGIONES.md).
 
 Los comandos se escriben en el puerto y el firmware conserva la decisión final sobre si los acepta. Un mensaje de orden enviada no es confirmación de movimiento. Revisa los eventos y el modo informado. Si la actuación PID o el motor siguen deshabilitados en el firmware, la interfaz mostrará los rechazos correspondientes.
 

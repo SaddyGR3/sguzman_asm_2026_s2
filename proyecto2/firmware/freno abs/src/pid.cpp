@@ -19,7 +19,27 @@ void Controlador::suspenderMedicion() {
 }
 void Controlador::reiniciar() {
   omitidos_ = 0;
+  ultimaAnticipada_ = false;
   invalidar(configurado_ ? Estado::Inactivo : Estado::SinConfigurar);
+}
+bool Controlador::cambiarGanancias(float kp, float ki, float kd) {
+  if (!configurado_ || !isfinite(kp) || !isfinite(ki) || !isfinite(kd) ||
+      kp < 0 || ki < 0 || kd < 0) return false;
+  if (resultado_.disponible) {
+    // Traslada P y D a la memoria I para conservar la orden del ultimo calculo.
+    // Si I alcanza su limite, el siguiente calculo puede presentar un salto.
+    const float nuevaIntegral = integral_ + parametros_.kp * resultado_.error +
+        parametros_.kd * derivadaFiltrada_ -
+        kp * resultado_.error - kd * derivadaFiltrada_;
+    if (!isfinite(nuevaIntegral)) return false;
+    integral_ = ultimaAnticipada_
+        ? (nuevaIntegral < -1 ? -1 : (nuevaIntegral > 1 ? 1 : nuevaIntegral))
+        : limitar(nuevaIntegral);
+  }
+  parametros_.kp = kp;
+  parametros_.ki = ki;
+  parametros_.kd = kd;
+  return true;
 }
 bool Controlador::precargarIntegral(float accion) {
   // Solo antes del primer calculo. No reajustar la memoria durante el ensayo.
@@ -101,6 +121,7 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora,
   resultado_ = {error,terminoP,integral_,terminoD,solicitada,
                 limitada,dtUs,omitidos_,
                 true,anticipado ? limitada == 0 : liberar,Estado::Valido};
+  ultimaAnticipada_ = anticipado;
   ultimoCalculoUs_ = ahora;
   ultimaMuestraUs_ = m.instanteUs;
   ultimaRpm_ = m.rpm;
