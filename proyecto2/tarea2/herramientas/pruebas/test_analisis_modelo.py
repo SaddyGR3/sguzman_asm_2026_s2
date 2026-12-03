@@ -171,7 +171,7 @@ class PruebasVentanaAnalisis(unittest.TestCase):
             ventana.boton_analisis.click()
             analisis = ventana.analisis
             self.addCleanup(self.cerrar_ventana, analisis)
-            self.assertEqual(analisis.pestanas.count(), 2)
+            self.assertEqual(analisis.pestanas.count(), 3)
             self.assertEqual(analisis.kp, ventana.ganancias_pid['kp'].value())
             ventana.ganancias_pid['ki'].setValue(.008)
             self.assertEqual(analisis.ki, .008)

@@ -805,6 +805,7 @@ class VentanaBanco(QMainWindow):
                 confirmadas = {}
             self.analisis.actualizar_ganancias(confirmadas,
                 {k: campo.value() for k, campo in self.ganancias_pid.items()})
+            self.analisis.actualizar_sesion(estado)
 
     def abrir_identificacion(self):
         if not hasattr(self, 'identificacion'):

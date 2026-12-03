@@ -12,6 +12,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 
 from analisis import modelo as m
+from analisis import experimentos as exp
 from comparar_capturas import leer_csv, numero
 from identificar_capturas import revisar_captura, _epocas
 
@@ -81,7 +82,7 @@ def leer_superposicion(carpeta):
 class VentanaAnalisis(QMainWindow):
     def __init__(self, parent=None, carpeta=None):
         super().__init__(parent)
-        self.setWindowTitle('Análisis · planta y controlador digital')
+        self.setWindowTitle('Análisis · modelo, controlador y experimentos')
         self.resize(1200, 900)
         self.carpeta = str(carpeta or Path.cwd())
         self._firma = None
@@ -95,6 +96,7 @@ class VentanaAnalisis(QMainWindow):
         self.setCentralWidget(self.pestanas)
         self._modelo()
         self._controlador()
+        self._experimentos()
         self.recalcular()
 
     def _pagina(self, nombre):
@@ -462,3 +464,230 @@ class VentanaAnalisis(QMainWindow):
         self.axes[1].set(xlim=(-limite_z, limite_z), ylim=(-limite_z, limite_z))
         for ax in self.axes[:3]:
             ax.legend(fontsize=7)
+
+
+    def _experimentos(self):
+        caja = self._pagina('Experimentos')
+        self.corridas_experimentos = []
+        self.metricas_experimentos = []
+        self.carpeta_experimentos = None
+        self._fin_experimentos = None
+        self._intentos_experimentos = 0
+        grupo = QGroupBox('Criterio de funcionamiento · rapidez y precisión')
+        criterio = QVBoxLayout(grupo)
+        texto(criterio, 'Referencia común: <b>r(t) = max(0, n₀·(1 − t/T))</b>, '
+              'con n₀ = RPM_INICIAL_X100 / 100 y t en segundos desde el inicio del ensayo. '
+              'FIJO y PID se evalúan contra la misma recta y el mismo T, sin importar '
+              'la duración configurada ni la referencia usada durante el ensayo.<br>'
+              '<b>Tramo evaluado:</b> solo RPM válidas (rpm_validada finita y no negativa) '
+              'con r(t) > 300 RPM. Debajo de 300 RPM la medición se retrasa '
+              '(una vuelta dura 200 ms), el freno máximo ya no alcanza la recta '
+              'y el modelo deja de valer.<br>'
+              '<b>e = n − r</b>; RMSE = √(promedio de e²) [RPM]; '
+              'IAE = Σ|eᵢ|·Δtᵢ [RPM·s]; error medio = promedio de 100·|e|/r [%]; '
+              'sesgo = promedio de e [RPM].<br>'
+              'IAE usa rectángulos por derecha entre muestras válidas del tramo, '
+              'con los intervalos reales y primer Δt = 0; no extrapola antes ni después. '
+              'Los huecos entre muestras válidas contribuyen con su duración real.<br>'
+              'Solo PID: saturación = 100·N(u aplicada ≥ 0,999)/N evaluadas; '
+              'servo movido = Σ|Δθ| de SERVO_CMD durante todo el ensayo. '
+              'Si falta u en el tramo o no hay órdenes de servo, se muestra —.<br>'
+              '<b>Cumple: error medio &lt; 3 %</b>. Sin muestras o sin n₀ registrado: no evaluable. '
+              'La última lectura y el fin describen la rapidez observada; la marca se basa en el error medio.<br>'
+              'Las ganancias salen de las corridas de ajuste, ver <b>Fundamentación</b> '
+              'en la pestaña Controlador.')
+        caja.addWidget(grupo)
+        fila = QHBoxLayout()
+        self.boton_cargar_experimentos = QPushButton('Cargar captura')
+        self.boton_cargar_experimentos.clicked.connect(lambda: self.cargar_experimentos())
+        fila.addWidget(self.boton_cargar_experimentos)
+        fila.addWidget(QLabel('T común para todas las corridas'))
+        self.t_experimentos = QComboBox()
+        for T in (6, 12):
+            self.t_experimentos.addItem(f'{T} s', T)
+        self.t_experimentos.currentIndexChanged.connect(self.evaluar_experimentos)
+        fila.addWidget(self.t_experimentos)
+        self.ver_todas_experimentos = QComboBox()
+        self.ver_todas_experimentos.addItems(['Corrida seleccionada', 'Ver todas'])
+        self.ver_todas_experimentos.currentIndexChanged.connect(self.dibujar_experimentos)
+        fila.addWidget(self.ver_todas_experimentos)
+        caja.addLayout(fila)
+        self.estado_experimentos = texto(caja, 'Sin captura cargada. Los cálculos son locales y no guardan cambios.')
+        self.tabla_experimentos = tabla(caja,
+            ['Nº', 'Tipo / configuración', 'n₀ (RPM)', 'RMSE (RPM)', 'IAE (RPM·s)',
+             'Error medio (%)', 'Sesgo (RPM)', 'Saturación (%)', 'Servo movido (°)',
+             'Última válida (s)', 'Evento de fin', 'Cumple', 'Pulsos rechazados', 'Pulsos fusionados'], [])
+        self.tabla_experimentos.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabla_experimentos.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabla_experimentos.itemSelectionChanged.connect(self.dibujar_experimentos)
+        self.fig_experimentos, self.canvas_experimentos = self._figura(caja, 820)
+        self.axes_experimentos = self.fig_experimentos.subplots(3, 1, sharex=True)
+        texto(caja, '<b>Comparación por configuración y velocidad inicial</b>. '
+              'Perfiles ~1100 y ~1300 RPM: n₀ a no más de 100 RPM del perfil; '
+              'otras velocidades se muestran aparte. Media ± desviación estándar muestral '
+              '(ddof = 1); con una sola corrida la desviación no está definida (—). '
+              'Se informa el número evaluable para no ocultar corridas sin datos.')
+        self.tabla_grupos_experimentos = tabla(caja,
+            ['Perfil', 'Configuración', 'Corridas', 'Evaluables', 'RMSE (RPM)', 'IAE (RPM·s)',
+             'Error medio (%)', 'Última válida (s)', 'Cumplen'], [])
+        self.mejora_experimentos = texto(caja, 'Mejora RMSE medio FIJO / RMSE medio PID: sin datos.')
+        self.fig_barras_experimentos, self.canvas_barras_experimentos = self._figura(caja, 340)
+        self.ax_barras_experimentos = self.fig_barras_experimentos.subplots()
+        self.dibujar_experimentos()
+
+    def cargar_experimentos(self, carpeta=None, automatica=False):
+        if carpeta is None:
+            carpeta = QFileDialog.getExistingDirectory(self, 'Carpeta de captura · Experimentos',
+                                                       self.carpeta_experimentos or self.carpeta)
+        if not carpeta:
+            return False
+        try:
+            corridas = exp.leer_experimentos(carpeta)
+        except (OSError, ValueError, KeyError) as exc:
+            if automatica:
+                self.estado_experimentos.setText(f'No se pudo recargar {carpeta}: {exc}')
+            else:
+                QMessageBox.warning(self, 'No se pudo leer la captura', str(exc))
+            return False
+        self.carpeta_experimentos = str(carpeta)
+        self.carpeta = str(carpeta)
+        self.corridas_experimentos = corridas
+        self.ver_todas_experimentos.blockSignals(True)
+        self.ver_todas_experimentos.setCurrentIndex(0)
+        self.ver_todas_experimentos.blockSignals(False)
+        self.evaluar_experimentos()
+        self.tabla_experimentos.selectRow(len(corridas)-1)
+        self.tabla_experimentos.scrollToBottom()
+        self.estado_experimentos.setText(f'{carpeta}: {len(corridas)} corridas · '
+            f'fuente {corridas[-1].fuente}. ' + ('Recarga automática al finalizar ensayo. ' if automatica else '') +
+            '— indica un dato ausente o no aplicable; los finales incompletos se conservan explícitos.')
+        return True
+
+    def evaluar_experimentos(self, *_):
+        anterior = self.tabla_experimentos.currentRow()
+        self.metricas_experimentos = [exp.evaluar(c, self.t_experimentos.currentData())
+                                      for c in self.corridas_experimentos]
+        def f(valor):
+            return f'{valor:.2f}' if valor is not None and np.isfinite(valor) else '—'
+        filas = []
+        for c, r in zip(self.corridas_experimentos, self.metricas_experimentos):
+            filas.append((c.numero, c.configuracion, f(c.n0), f(r['rmse']), f(r['iae']),
+                          f(r['porcentaje']), f(r['sesgo']), f(r['saturacion']), f(r['servo']),
+                          f(r['ultima']), c.fin,
+                          '✓' if r['cumple'] is True else ('✗' if r['cumple'] is False else '—'),
+                          r['rechazados'] if r['rechazados'] is not None else '—',
+                          r['fusionados'] if r['fusionados'] is not None else '—'))
+        self.tabla_experimentos.blockSignals(True)
+        llenar(self.tabla_experimentos, filas)
+        for i, c in enumerate(self.corridas_experimentos):
+            self.tabla_experimentos.item(i, 0).setToolTip(
+                f'{c.archivo} · época {c.epoca} · inicio {c.inicio_ms:g} ms')
+        if filas:
+            self.tabla_experimentos.selectRow(max(0, min(anterior, len(filas)-1)))
+        self.tabla_experimentos.blockSignals(False)
+        grupos, mejoras = exp.agrupar(self.corridas_experimentos, self.metricas_experimentos)
+        def estadistica(par):
+            media, desviacion = par
+            return f'{f(media)} ± {f(desviacion)}'
+        llenar(self.tabla_grupos_experimentos,
+               [(g['perfil'], g['configuracion'], g['n'], g['evaluables'],
+                 *[estadistica(g[k]) for k in ('rmse', 'iae', 'porcentaje', 'ultima')],
+                 f'{g["cumplen"]}/{g["n"]}') for g in grupos])
+        self.mejora_experimentos.setText('Mejora RMSE medio FIJO / RMSE medio PID '
+            '(cada corrida tiene el mismo peso, reuniendo configuraciones de cada tipo): ' +
+            ('; '.join(f'{p}: ' + (f'×{v:.2f}' if v is not None and np.isfinite(v) else
+                                  ('∞ (PID con RMSE 0)' if v is not None else 'sin comparación'))
+                       for p, v in mejoras) if mejoras else 'sin datos.'))
+        ax = self.ax_barras_experimentos
+        ax.clear()
+        for i, (c, r) in enumerate(zip(self.corridas_experimentos, self.metricas_experimentos)):
+            if r['rmse'] is not None:
+                ax.bar(i, r['rmse'], color='C0' if c.tipo == 'FIJO' else 'C1')
+            else:
+                ax.text(i, 0, 'sin datos', rotation=90, va='bottom', fontsize=8)
+        ax.set_xticks(range(len(self.corridas_experimentos)),
+                      [f'{c.numero} · {c.tipo}' for c in self.corridas_experimentos], rotation=45, ha='right')
+        ax.set(title='RMSE por corrida · FIJO azul · PID naranja', ylabel='RMSE (RPM)')
+        ax.grid(axis='y', alpha=.25)
+        self.canvas_barras_experimentos.draw_idle()
+        self.dibujar_experimentos()
+
+    def dibujar_experimentos(self, *_):
+        for ax in self.axes_experimentos:
+            ax.clear()
+            ax.grid(alpha=.25)
+        todas = self.ver_todas_experimentos.currentIndex() == 1
+        indice = self.tabla_experimentos.currentRow()
+        indices = range(len(self.corridas_experimentos)) if todas else ([indice] if indice >= 0 else [])
+        referencias = set()
+        for i in indices:
+            c, r = self.corridas_experimentos[i], self.metricas_experimentos[i]
+            color = 'C0' if c.tipo == 'FIJO' else 'C1'
+            nombre = f'{i+1}: #{c.numero} {c.configuracion}'
+            rpm = np.where(r['validas'], r['rpm'], np.nan)
+            self.axes_experimentos[0].plot(r['t'], rpm, color=color, alpha=.8, label=nombre)
+            if np.isfinite(c.n0) and c.n0 not in referencias:
+                T = self.t_experimentos.currentData()
+                t = np.linspace(0, max(T, r['t'][-1] if len(r['t']) else T), 201)
+                self.axes_experimentos[0].plot(t, exp.referencia(t, c.n0, T), '--', color='gray',
+                                              label=f'Ref. común n₀={c.n0:g}')
+                referencias.add(c.n0)
+            self.axes_experimentos[1].plot(r['t'], np.where(r['seleccion'], rpm-r['r'], np.nan),
+                                          color=color, alpha=.8, label=nombre)
+            servo = [(max(0, (t-c.inicio_ms)/1000), valor) for t, tipo, valor in c.eventos
+                     if tipo == 'SERVO_CMD' and np.isfinite(valor)]
+            if servo:
+                t, angulo = np.asarray(servo).T
+                fin = (c.fin_ms-c.inicio_ms)/1000 if c.fin_ms is not None else (
+                    r['t'][-1] if len(r['t']) else t[-1])
+                self.axes_experimentos[2].step(np.r_[t, max(fin, t[-1])], np.r_[angulo, angulo[-1]],
+                                              where='post', color=color, alpha=.8, label=nombre)
+            elif len(r['t']) and np.isfinite(r['u']).any():
+                self.axes_experimentos[2].plot(r['t'], 45-13*r['u'], color=color, label=nombre+' (45−13u)')
+        self.axes_experimentos[0].axhline(300, color='black', ls=':', label='300 RPM')
+        self.axes_experimentos[0].set(title='Velocidad medida y referencia común', ylabel='RPM')
+        self.axes_experimentos[1].axhline(0, color='gray', lw=.7)
+        self.axes_experimentos[1].set(title='Error en el tramo evaluado · r > 300 RPM', ylabel='n − r (RPM)')
+        self.axes_experimentos[2].set(title='Servo · eventos SERVO_CMD (o 45−13u si faltan)',
+                                     ylabel='Ángulo (°)', xlabel='Tiempo de ensayo (s)')
+        for ax in self.axes_experimentos:
+            handles, _ = ax.get_legend_handles_labels()
+            if handles:
+                ax.legend(fontsize=7, ncol=2 if todas else 1)
+        self.canvas_experimentos.draw_idle()
+
+    def actualizar_sesion(self, estado):
+        carpeta = estado.get('carpeta')
+        finales = []
+        for evento in estado.get('eventos', []):
+            partes = evento.get('texto', '').split(' · ')
+            if len(partes) >= 3 and exp.es_fin(partes[1]):
+                finales.append((evento.get('id'), partes[1], partes[2]))
+        if not carpeta:
+            return
+        resumen = estado.get('resumen_ensayo') or {}
+        if finales:
+            final = finales[-1]
+        elif resumen:
+            final = (f'resumen {resumen.get("modo")}', None, str(resumen.get('numero')))
+        else:
+            return
+        firma = (str(carpeta), *final)
+        if not self.isVisible():
+            self._fin_experimentos = firma
+            return
+        if firma == self._fin_experimentos:
+            return
+        # La publicación del evento puede preceder al flush del CSV. Reintentar
+        # en las siguientes actualizaciones existentes, sin crear temporizadores.
+        if getattr(self, '_pendiente_experimentos', None) != firma:
+            self._pendiente_experimentos = firma
+            self._intentos_experimentos = 0
+        self._intentos_experimentos += 1
+        cargada = self.cargar_experimentos(carpeta, automatica=True)
+        ultima = self.corridas_experimentos[-1] if cargada else None
+        completa = (ultima is not None and str(ultima.numero) == firma[-1]
+                    and ultima.fin != 'SIN FINAL REGISTRADO'
+                    and (firma[-2] is None or ultima.fin == firma[-2]))
+        if completa or self._intentos_experimentos >= 3:
+            self._fin_experimentos = firma
