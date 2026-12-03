@@ -66,7 +66,7 @@ class Grafica(QWidget):
         x_leyenda = 17
         for clave, color, etiqueta in self.series_visibles():
             painter.setPen(QPen(QColor(color), 2))
-            if clave == 'referencia_rpm':
+            if clave.startswith('referencia'):
                 painter.setPen(QPen(QColor(color), 2, Qt.PenStyle.DashLine))
             painter.drawLine(QPointF(x_leyenda, 44), QPointF(x_leyenda + 12, 44))
             painter.setPen(QColor('#65718a'))
@@ -116,7 +116,7 @@ class Grafica(QWidget):
         painter.setClipRect(zona.adjusted(-1, -1, 1, 1))
         for clave, color, _ in series:
             pen = QPen(QColor(color), 1.3 if clave == 'rpm_cruda_grafica' else 2)
-            if clave == 'referencia_rpm':
+            if clave.startswith('referencia'):
                 pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)

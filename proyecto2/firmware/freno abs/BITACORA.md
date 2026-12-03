@@ -665,3 +665,104 @@ El usuario informa que con 4 V en la alimentacion el montaje alcanza 1400 RPM y 
 La referencia fisica sigue calculandose con la velocidad validada y medida justo al comenzar cada ensayo; se aplica tanto a lineal como a exponencial. Para una velocidad inicial exacta de 1300 RPM y seis segundos, la recta vale aproximadamente 1083,33 RPM a un segundo y 650 RPM a tres segundos. La exponencial normalizada de forma dos vale aproximadamente 873,81 y 349,62 RPM en los mismos instantes. Si el inicio real difiere de 1300, las dos curvas se escalan con ese valor. Los registros historicos no se recalculan. Se actualizan las ayudas de la app y el panel que aun mostraban 1200/1100.
 
 Pasan las secuencias host completas, incluidas las de corte y arranque automatico con los nuevos umbrales, y las 34 pruebas de la app. PlatformIO compila `esp32dev` con 26124 bytes de RAM y 303477 bytes de flash. Falta cargar el binario en la ESP32 y validar con ensayos fisicos a 4 V.
+
+
+## 1 de diciembre de 2026 — Evaluación documental de puntos extra
+
+Se revisan el enunciado v7, el código de development en 33e6805, las capturas locales, los scripts de análisis, esta bitácora, la guía física y el plan externo. El hash remoto de development coincide con la base local consultada. El usuario indica que un compañero con la maqueta se encargaría de implementar las opciones elegidas y que puede solicitarle nuevas capturas.
+
+Se agrega proyecto2/documentos/PUNTOS_EXTRA.md como evaluación y guía de trabajo para ese compañero. Incluye requisitos básicos, cinco extras, cambios propuestos, ensayos, métricas, riesgos, evidencia y un plan condicionado a la elección del equipo. Se prioriza comprobar el mínimo y después comparar periodos. Las capturas locales no acreditan seis ventanas ni la matriz final con el montaje actual. Se señalan diferencias entre la documentación histórica y el código reciente, y una advertencia nominal de alcanzabilidad de la exponencial de seis segundos desde 1300 RPM con el modelo actualizado.
+
+Pasa la batería host del firmware durante la revisión. Es una comprobación con señales simuladas, no validación física. Este cambio solo prepara documentación en una rama de trabajo. No se modifica firmware, aplicación, análisis ni el resumen escrito a mano. No se implementan extras, no se carga la ESP32 y no se hacen commits, pushes ni merges.
+
+Se reorganiza PUNTOS_EXTRA.md a petición del usuario para facilitar su lectura. Primero resume el sistema, lo implementado, los pendientes y los requisitos de cada extra. Después explica posibles implementaciones con pasos breves, criterios de comprobación y dificultades. Se conservan las referencias al código y el orden recomendado. Solo cambia documentación.
+
+Se retira la recomendación anticipada del inicio de PUNTOS_EXTRA.md. Las prioridades se mantienen al final, después de explicar el contexto y las opciones.
+
+Se aclaran anticipación y exponencial normalizada en PUNTOS_EXTRA.md. Se explica cómo el cálculo base usa ensayos anteriores y cómo el PID lo corrige. La tabla describe las curvas con palabras comunes y se elimina el párrafo repetitivo sobre la limitación del freno.
+
+Se sustituyen los enlaces de la sección de código relevante por carpetas y nombres de archivo dentro del repositorio. La guía puede compartirse como un Markdown independiente y conserva instrucciones para localizar las fuentes.
+
+Se amplía el apartado de perturbaciones con la discusión sobre reproducibilidad. Se explican las limitaciones del golpe con el dedo y de la palanca manual, los requisitos de un contacto independiente controlado y la alternativa de cambiar inercia entre ensayos. Se distingue recuperación durante la corrida de funcionamiento con una planta modificada y se reduce la prioridad de este extra si requiere preparar hardware.
+
+
+## 1 de diciembre de 2026 — Primera versión de comparación de periodos PID
+
+Se trabaja en feat/muestreo-identificacion, renombrada por petición expresa del usuario. Se implementa únicamente el punto de periodos de cálculo. La selección es de 20 o 50 ms mediante periodo20 y periodo50, con consulta periodo_pid y confirmación PID_PERIODO_US. Se bloquea el cambio durante cualquier etapa activa y se conserva entre ensayos, cambio de ganancias y reinicio del reloj. Reiniciar la placa restaura 20 ms. El límite temporal permanece en 100 ms.
+
+La aplicación de escritorio agrega selección, envío y confirmación del periodo junto a las ganancias. Consulta el valor al conectar y al recibir el arranque USB. La simulación conserva 20 ms y no recibe comandos de cambio. Se mantienen el sensor, las referencias, las ganancias y el cálculo PID existentes. La integral usa el tiempo real y la derivada las fechas de las mediciones nuevas.
+
+Se agrega un comparador de dos capturas PID con selección de ensayo por carpeta, superposición de referencia y velocidad, MAE, RMSE y cobertura. Usa los mismos instantes válidos en una cuadrícula común de 100 ms, tolerancia de 55 ms, sin interpolar, reutilizar filas ni rellenar huecos. Excluye lecturas rechazadas por el PID. Separa reinicios del reloj y no mezcla capturas reales y simuladas. Advierte diferencias de condiciones y periodos desconocidos en capturas antiguas. No certifica equivalencia física del montaje.
+
+El firmware registra el periodo al inicio y un resumen de todos los cálculos al finalizar, antes de borrar su estado. Se guardan cantidad, intervalos mínimo y máximo, omitidos y máximo tiempo de cálculo en eventos, sin alterar las columnas históricas de diagnóstico. El resumen temporal no sustituye el diagnóstico de pausas por medición inválida.
+
+Pasa la batería host completa, incluidos los dos periodos, el uso de ganancias activas, bloqueos y fallo por retraso. Pasan las 56 pruebas de la aplicación. Incluyen protocolo serial simulado, captura CSV, selección y confirmación, comparación con huecos, errores conocidos, reinicios y capturas múltiples. Se revisa visualmente el comparador fuera de pantalla y se leen los veinte ensayos PID históricos disponibles sin errores de lectura inesperados. Las pruebas HTTP locales se ejecutan fuera del aislamiento de sockets. PlatformIO compila esp32dev con 26188 bytes de RAM y 312853 bytes de flash.
+
+Se actualizan las guías de firmware, escritorio y puntos extra. La respuesta física de los periodos queda pendiente para el compañero con la maqueta. No se carga la ESP32 ni se hacen commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Ronda automática de periodos desde la aplicación
+
+El usuario autoriza agregar una ronda que corra 20 ms y después 50 ms y muestre resultados. Se conserva feat/muestreo-identificacion y no se crean ramas. La implementación se concentra en la aplicación y reutiliza los comandos del firmware ya preparado.
+
+Se agrega RondaPeriodos como secuencia de estados independiente de los temporizadores de la interfaz. Antes de cada ciclo exige confirmaciones del periodo, curva, duración, perfil y tres ganancias. Después de 20 ms espera diagnóstico de motor apagado y finalizado, con baja velocidad o parada inferida estable durante al menos tres segundos. El criterio inferido exige ausencia de señal y última lectura confiable baja y se registra como tal, sin afirmar cero medido. La espera de reposo está limitada a quince segundos.
+
+Se bloquean configuraciones externas durante la ronda. Un fallo, cancelación, reinicio, rechazo de configuración, espera agotada o pérdida de diagnóstico interrumpe la secuencia y solicita cancelar. La cancelación vacía la cola de órdenes pendientes. Al cerrar la captura durante una ronda se intenta enviar cancelar antes de cerrar el puerto. Un corte físico de UART puede impedir su recepción y no se presenta como parada confirmada.
+
+La interfaz agrega inicio de ronda, estado y reapertura de resultados. Al completar los dos ensayos, el comparador selecciona automáticamente la pareja por número y tiempo de inicio. La carpeta de captura conserva ronda_periodos_*.json y comparacion_ronda_*.json con configuración, identidades, resultado y métricas. Se ajusta la ventana de comparación para conservar acceso a etiquetas y diagnóstico con desplazamiento vertical.
+
+Pasan las 65 pruebas de la aplicación, incluidas nueve nuevas sobre confirmaciones, orden 20 y 50 ms, reposo estable, parada inferida, cancelaciones, colas pendientes, fallos de UART y errores de persistencia. Una UART con planta ficticia recorre los dos ensayos, guarda los CSV y abre y exporta la comparación. Se revisa visualmente esa salida fuera de pantalla. Esto no valida físicamente la maqueta. No se modifica ni se carga el firmware y no se hacen commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Lectura de capturas para identificación
+
+El usuario autoriza el paso 2 de la identificación semiautomática, después de definir giro libre y un ángulo fijo con dos corridas de ajuste y una reservada por condición. Se implementa únicamente la lectura y revisión de archivos guardados. Se conserva feat/muestreo-identificacion.
+
+Se agrega identificar_capturas.py con separación de ensayos y épocas del reloj, condiciones registradas, terminación y motivos de exclusión. Conserva ventanas de medición completas o sectoriales, deduplica por contador de pulsos y comprueba periodos, RPM y marcas. Las capturas antiguas requieren confirmar manualmente las ventanas ausentes. Se aplican filtros modificables de RPM y comienzo del tramo. No se interpolan datos ni se ajustan parámetros.
+
+La aplicación agrega Identificación · revisar capturas con carga en segundo plano de carpetas individuales o colecciones inmediatas. Muestra condiciones, conteos, detalles y gráfica del tramo conservado, incluso para revisar los motivos por los que un ensayo no puede usarse. Los PID quedan excluidos de esta primera identificación. Se documentan el significado limitado de Utilizable y las comprobaciones físicas pendientes.
+
+Pasan las 74 pruebas de la aplicación en el repositorio, incluidas nueve nuevas con intervalos de resultado conocido, ventanas de una o varias marcas, datos incoherentes, cancelaciones, huecos, reinicios, múltiples ensayos, diagnóstico ausente y carga desde la interfaz. Se recorren las capturas reales locales y se reconocen 49 ensayos fijos y 20 PID. Se revisa visualmente la ventana con una captura histórica, sin afirmar validación del montaje actual. No se alteran las capturas ni el firmware, no se carga la ESP32 y no se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Ajuste local de identificación en Python
+
+El usuario autoriza el paso 3. Se agrega modelo_identificacion.py y se amplía la ventana existente con pestañas Capturas y Modelo. Se asignan dos corridas de ajuste y una reservada para giro libre y para un ángulo fijo. Se mantiene feat/muestreo-identificacion y se preservan los cambios del paso 2.
+
+Se ajusta dn/dt = -a-b*n con dos corridas libres y después se estima el término adicional c del ángulo fijo, manteniendo a y b. El ajuste usa los promedios sobre las ventanas reales del sensor y elimina la primera ventana del coste y de las métricas porque fija la condición inicial. Se admite b igual a cero y no se agregan dependencias. La búsqueda de b está acotada y se rechaza su límite superior.
+
+La banda común se decide solo con las cuatro corridas de ajuste. Las dos reservadas no afectan a los parámetros ni a la banda. Se verifican fuentes, configuraciones del sensor, identidades y ángulos. Se muestran coeficientes, banda, mediciones conservadas, MAE, RMSE, error máximo y curvas por corrida. Cambiar la selección descarta los resultados y modificar filtros exige releer los datos. No se presenta una certificación automática de validez física.
+
+Pasan las 81 pruebas de la aplicación, incluidas siete nuevas sobre recuperación de coeficientes analíticos con ventanas variables, independencia de las reservadas, límite b igual a cero, métricas sin el punto impuesto, rechazo de mezclas y datos insuficientes y ajuste desde la interfaz. Se revisa visualmente la selección y los resultados. Se recorre también un ejemplo con capturas históricas de giro libre y freno a 35 grados, sin extrapolar sus resultados al montaje actual de seis ventanas. La exportación del modelo y la adquisición automática quedan pendientes de los pasos posteriores.
+
+No se modifican las capturas ni el código del firmware, no se carga la ESP32 y no se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Ronda automática de identificación
+
+El usuario autoriza el paso 4 de identificación. Durante la implementación consulta hasta dónde avanzar antes de revisar con la maqueta. Se explica que los pasos de software pueden completarse antes de la comprobación física y se continúa exclusivamente con el paso 4 autorizado.
+
+Se agrega RondaIdentificacion, que reutiliza el manejo de persistencia, interrupción y reposo de la ronda de periodos. Confirma perfil y duración para cada corrida, arma tres ensayos libres a 45 grados y después tres con un ángulo fijo entre 32 y 44 grados. La tercera corrida de cada grupo se reserva de antemano. Se comprueban seis ventanas y vuelta completa, ángulo, diagnóstico fijo, motor apagado y pérdidas de cola. Se mantiene la separación por épocas del reloj y se interrumpe la secuencia si el reloj retrocede.
+
+Entre corridas se exige diagnóstico finalizado, motor apagado y tres segundos de baja velocidad o parada inferida estable, con espera máxima de sesenta segundos. Se registra el criterio inferido sin afirmar cero medido. Se bloquean cambios externos, rondas simultáneas e inicios manuales. La cancelación vacía las órdenes pendientes. Los fallos, reinicios, tiempos agotados y pérdida de diagnóstico impiden las siguientes corridas. Al perder UART se intenta cancelar antes de cerrar, sin afirmar recepción por el hardware.
+
+Se guarda ronda_identificacion_*.json con la configuración, las seis identidades, los usos y el progreso. La interfaz añade duraciones independientes y perfil, estado, cancelación y reapertura. Al finalizar carga los CSV y asigna ajuste y reserva. El ajuste del modelo sigue siendo una acción posterior a la revisión. Se agrega desplazamiento vertical para mantener accesibles los controles y las gráficas.
+
+Pasan las 90 pruebas de la aplicación, incluidas nueve nuevas con reloj y UART ficticios sobre las seis corridas, confirmaciones, reposo, inferencia, persistencia, fallos, reloj, exclusión mutua, cancelación y corte serial. La integración produce los CSV y el registro JSON y carga las seis corridas con sus usos en la interfaz. Se revisa visualmente esa salida. Los valores iniciales de veinte segundos libres y diez con freno y la respuesta real de la maqueta siguen pendientes de prueba física.
+
+Se mantiene feat/muestreo-identificacion. No se modifica ni se carga el código de firmware y no se crean ramas, commits, pushes o merges.
+
+
+## 2 de diciembre de 2026 — Comprobación fija y guardado portable de identificación
+
+El usuario autoriza completar los pasos 5 y 6. Se separan estimar_modelo y comprobar_modelo. La primera usa exclusivamente cuatro corridas para fijar los coeficientes y la banda. La segunda predice y evalúa las dos reservadas sin llamar al ajuste. Se conserva ajustar_modelo como operación combinada compatible con la interfaz existente. El modelo registra sus entradas, condiciones y una huella para detectar cambios accidentales.
+
+La ventana agrega un resumen de comprobación reservada, comparación con el RMSE del ajuste, error por corrida y un botón para volver a comprobar manteniendo los parámetros. Cambiar solo las reservadas conserva el modelo. Cambiar los datos de ajuste, ángulos o filtros lo descarta. No se declara aceptación física con umbrales no definidos.
+
+Se agrega resultados_identificacion.py para publicar un paquete nuevo mediante carpeta temporal y renombrado al finalizar. Incluye modelo.json autosuficiente, CSV de métricas, datos revisados y predicciones por corrida, resumen Markdown, gráficas de predicción y error en PNG y SVG y manifest de huellas. Se usa Matplotlib con renderizador sin ventana y se actualizan los requisitos y la comprobación de dependencias del lanzador. La exportación no modifica las capturas originales y un error mantiene el resultado en memoria.
+
+La reapertura comprueba versión, huellas y coherencia de métricas y predicciones con el modelo fijo. Permite mover el archivo a otra computadora sin acceder a las carpetas originales y preserva sus identidades, incluso cuando las rutas usan otra sintaxis de sistema operativo. Se restauran los usos, las condiciones y los filtros disponibles. No se recalculan los coeficientes y no se envían comandos al hardware.
+
+Pasan las 99 pruebas de la aplicación, incluidas nueve nuevas sobre comprobación sin reajuste, independencia del modelo, modificación de reservadas, exportación portable, CSV y PNG/SVG, huellas, archivos corruptos o incoherentes, fallos de guardado y recuperación desde la interfaz. Se revisan visualmente la ventana recuperada y las gráficas exportadas y se ajusta el margen de su nota inferior para mantenerla separada del eje. Las rondas por UART ficticia y el resto de la aplicación mantienen sus pruebas.
+
+La primera versión de los seis pasos queda completa en software. Las duraciones, el contacto físico del freno, las velocidades iniciales, las esperas y la capacidad predictiva para el montaje actual quedan pendientes de comprobar con la maqueta. Se mantiene feat/muestreo-identificacion. No se modifica ni se carga el firmware y no se crean ramas, commits, pushes o merges.

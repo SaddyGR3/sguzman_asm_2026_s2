@@ -302,7 +302,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.ganancias_pid['kp'].setValue(.02)
         ventana.conectar()
         self.esperar(lambda: not ventana._trabajos)
-        self.assertEqual(banco.ordenes, ['ganancias', 'perfil'])
+        self.assertEqual(banco.ordenes, ['ganancias', 'perfil', 'periodo_pid'])
         self.assertIn('sin confirmar', ventana.estado_ganancias_pid.text())
 
     def test_ganancias_parser_estado_y_csv(self):
@@ -335,6 +335,8 @@ class PruebasEscritorio(unittest.TestCase):
                 self.partes = [b'#READY: firmware de prueba\n']
             def write(self, datos):
                 self.ordenes.append(datos)
+                if datos == b'periodo_pid\n':
+                    self.partes.append(b'#EVENT,-1,PID_PERIODO_US,50000\n')
                 if datos == b'perfil\n':
                     self.partes.append(b'#EVENT,-1,PERFIL_INICIO_RPM,1100\n')
                 if datos == b'ganancias\n':
@@ -355,16 +357,19 @@ class PruebasEscritorio(unittest.TestCase):
                     banco.iniciar(dict(fuente='ESP32', puerto='ficticio'))
                 self.esperar(lambda: banco.estado_actual()['ganancias_pid'].get('kd') == .0005)
                 self.esperar(lambda: banco.estado_actual()['perfil_inicio_rpm'] == 1100)
-                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n'])
+                self.esperar(lambda: banco.estado_actual()['periodo_pid_us'] == 50000)
+                self.assertEqual(puerto.ordenes, [b'ganancias\n', b'perfil\n', b'periodo_pid\n'])
                 # Los valores provienen de los eventos de la placa y se guardan en la captura.
                 banco.desconectar()
                 archivo = Path(banco.carpeta) / 'eventos_1.csv'
                 self.assertIn('PID_KD_X1000000,500', archivo.read_text())
+                self.assertIn('PID_PERIODO_US,50000', archivo.read_text())
                 # Al volver a conectar no conservar confirmaciones de la sesion anterior.
                 puerto.partes.clear()
                 with patch.dict(sys.modules, {'serial': falso}):
                     banco.iniciar(dict(fuente='ESP32', puerto='ficticio'))
                 self.assertEqual(banco.estado_actual()['ganancias_pid'], {})
+                self.assertIsNone(banco.estado_actual()['periodo_pid_us'])
                 self.assertIsNone(banco.estado_actual()['perfil_inicio_rpm'])
             finally:
                 banco.desconectar()
@@ -423,7 +428,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana.actualizar()
         self.assertTrue(ventana.curva.isEnabled())
         self.assertTrue(ventana.boton_curva.isEnabled())
-        self.assertFalse(ventana.curva.model().item(ventana.curva.findData('coseno')).isEnabled())
+        self.assertEqual(ventana.curva.findData('coseno'), -1)
         ventana.curva.setCurrentIndex(ventana.curva.findData('exponencial'))
         ventana.boton_curva.click()
         self.assertEqual(banco.ordenes[-1], 'curva_exponencial')

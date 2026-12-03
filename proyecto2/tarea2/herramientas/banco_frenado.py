@@ -18,7 +18,7 @@ RAIZ = Path(__file__).resolve().parent
 
 
 def dependencias_disponibles():
-    return all(importlib.util.find_spec(nombre) is not None for nombre in ('PySide6', 'serial'))
+    return all(importlib.util.find_spec(nombre) is not None for nombre in ('PySide6', 'serial', 'matplotlib'))
 
 
 def python_preparado(python):
@@ -26,7 +26,7 @@ def python_preparado(python):
         return False
     try:
         resultado = subprocess.run([str(python), '-c',
-            'import PySide6.QtWidgets, serial'], capture_output=True, timeout=15)
+            'import PySide6.QtWidgets, serial, matplotlib'], capture_output=True, timeout=15)
         return resultado.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -41,7 +41,7 @@ def preparar_entorno(sin_instalar=False):
     if python_preparado(python):
         return python
     if sin_instalar:
-        raise RuntimeError('Faltan PySide6 o pyserial. Ejecuta de nuevo sin --sin-instalar para preparar el entorno local.')
+        raise RuntimeError('Faltan PySide6, pyserial o Matplotlib. Ejecuta de nuevo sin --sin-instalar para preparar el entorno local.')
     base = sys.executable
     sistema = Path('/usr/bin/python3')
     if sistema.is_file():
@@ -55,7 +55,7 @@ def preparar_entorno(sin_instalar=False):
     print('Preparando el entorno local del banco de frenado…', flush=True)
     if not python.is_file():
         subprocess.run([base, '-m', 'venv', '--system-site-packages', str(entorno)], check=True)
-    print('Comprobando PySide6 y pyserial. La primera instalación puede necesitar internet.', flush=True)
+    print('Comprobando PySide6, pyserial y Matplotlib. La primera instalación puede necesitar internet.', flush=True)
     subprocess.run([str(python), '-m', 'pip', 'install', '-r', str(RAIZ / 'requirements-escritorio.txt')], check=True)
     if not python_preparado(python):
         raise RuntimeError('El entorno se creó, pero no puede importar las dependencias. Revisa los mensajes de instalación.')

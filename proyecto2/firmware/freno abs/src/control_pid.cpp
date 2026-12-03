@@ -13,10 +13,12 @@ namespace ControlPID {
 namespace {
 PID::Controlador controlador;
 uint32_t tiempoCalculoUs = 0;
+uint32_t periodoActivoUs = Configuracion::periodoPidUs;
+uint32_t calculos = 0, dtMinimoUs = 0, dtMaximoUs = 0, calculoMaximoUs = 0, omitidosMaximos = 0;
 Ganancias activas{Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
 bool configurarControlador(const Ganancias &g) {
   return controlador.configurar({g.kp, g.ki, g.kd, Configuracion::pidTauDerivadaS,
-      Configuracion::periodoPidUs, Configuracion::intervaloMaximoPidUs});
+      periodoActivoUs, Configuracion::intervaloMaximoPidUs});
 }
 void informarGanancia(Ganancia tipo) {
   const char *evento = tipo == Ganancia::Kp ? "PID_KP_X1000000" :
@@ -28,10 +30,34 @@ void informarGanancia(Ganancia tipo) {
 }
 void iniciar() {
   activas = {Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
+  periodoActivoUs = Configuracion::periodoPidUs;
   configurarControlador(activas);
-  tiempoCalculoUs = 0;
+  reiniciar();
 }
 Ganancias leerGanancias() { return activas; }
+uint32_t leerPeriodoUs() { return periodoActivoUs; }
+void informarPeriodo() {
+  Registro::emitirEvento("PID_PERIODO_US", static_cast<int>(periodoActivoUs), micros());
+}
+bool configurarPeriodoMs(int periodoMs) {
+  if (Ensayos::estaActivo() || (periodoMs != 20 && periodoMs != 50)) {
+    Registro::emitirEvento("PID_PERIODO_RECHAZADO", periodoMs, micros());
+    return false;
+  }
+  periodoActivoUs = static_cast<uint32_t>(periodoMs) * 1000;
+  configurarControlador(activas);
+  reiniciar();
+  informarPeriodo();
+  return true;
+}
+void informarTemporizacion() {
+  // Resumen de todos los calculos, independiente del diagnostico de 100 ms.
+  Registro::emitirEvento("PID_CALCULOS", static_cast<int>(calculos), micros());
+  Registro::emitirEvento("PID_DT_MIN_US", static_cast<int>(dtMinimoUs), micros());
+  Registro::emitirEvento("PID_DT_MAX_US", static_cast<int>(dtMaximoUs), micros());
+  Registro::emitirEvento("PID_CALCULO_MAX_US", static_cast<int>(calculoMaximoUs), micros());
+  Registro::emitirEvento("PID_OMITIDOS", static_cast<int>(omitidosMaximos), micros());
+}
 void informarGanancias() {
   informarGanancia(Ganancia::Kp);
   informarGanancia(Ganancia::Ki);
@@ -61,7 +87,10 @@ bool listoParaActuar() {
       controlador.leer().estado != PID::Estado::SinConfigurar &&
       (activas.kp > 0 || activas.ki > 0 || activas.kd > 0);
 }
-void reiniciar() { controlador.reiniciar(); tiempoCalculoUs = 0; }
+void reiniciar() {
+  controlador.reiniciar();
+  tiempoCalculoUs = calculos = dtMinimoUs = dtMaximoUs = calculoMaximoUs = omitidosMaximos = 0;
+}
 bool precargarArranque(float accion) {
   return listoParaActuar() && activas.ki > 0 && controlador.precargarIntegral(accion);
 }
@@ -93,7 +122,18 @@ void actualizar() {
     return; // Conservar accion e integral; Ensayos resuelve la perdida persistente.
   }
   const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, valida}, ahora, base, anticipado);
-  if (calculado) tiempoCalculoUs = micros() - inicioCalculo;
+  if (calculado) {
+    tiempoCalculoUs = micros() - inicioCalculo;
+    ++calculos;
+    if (tiempoCalculoUs > calculoMaximoUs) calculoMaximoUs = tiempoCalculoUs;
+  }
+  const PID::Resultado &resultado = controlador.leer();
+  if (calculado || resultado.estado == PID::Estado::TiempoExcedido) {
+    const uint32_t dt = resultado.dtUs;
+    if (dt && (!dtMinimoUs || dt < dtMinimoUs)) dtMinimoUs = dt;
+    if (dt > dtMaximoUs) dtMaximoUs = dt;
+    if (resultado.omitidos > omitidosMaximos) omitidosMaximos = resultado.omitidos;
+  }
   if (!actuando) return; // El ensayo fijo conserva su angulo.
   const PID::Resultado &r = controlador.leer();
   if (r.disponible) {
