@@ -12,9 +12,9 @@ from PySide6.QtCore import QThread, QTimer, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
+    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox,
+    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from panel_frenado import Banco, RAIZ, seleccionar_puertos_usb
@@ -45,6 +45,12 @@ QPushButton:hover { border-color: #3368e8; background: #edf3ff; }
 QPushButton:disabled { color: #9aa5b5; background: #eef1f6; }
 QPushButton#principal { background: #3368e8; color: white; border-color: #3368e8; font-weight: 600; }
 QPushButton#principal:disabled { background: #a6bbed; border-color: #a6bbed; }
+QPushButton#cicloPid { background: #b64d19; color: #ffffff; border-color: #a94516; font-weight: 700; }
+QPushButton#cicloPid:hover { background: #a54618; border-color: #953e13; }
+QPushButton#cicloPid:disabled { background: #866653; color: #ffffff; border-color: #795c4c; }
+QToolButton#seccionPlegable { background: #ffffff; border: 1px solid #dce3ed; border-radius: 6px; padding: 8px; font-weight: 600; }
+QFrame#contenidoControles { background: #ffffff; border: 1px solid #dce3ed; border-radius: 6px; }
+QToolButton#seccionPlegable:hover { background: #edf3ff; }
 QPushButton#cancelar { background: #fff0f2; color: #b42140; border-color: #edb8c4; font-weight: 600; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: white; border: 1px solid #cdd6e3; border-radius: 5px; padding: 5px; min-height: 20px; }
 QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: #929cac; background: #f0f2f6; }
@@ -57,6 +63,31 @@ QHeaderView::section { background: #f4f7fb; border: none; padding: 7px; color: #
 QPlainTextEdit { font-family: monospace; font-size: 11px; }
 QScrollArea { border: none; background: transparent; }
 '''
+
+
+class SeccionPlegable(QWidget):
+    def __init__(self, titulo, contenido, expandida=False):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        caja = QVBoxLayout(self)
+        caja.setContentsMargins(0, 0, 0, 0)
+        caja.setSpacing(4)
+        self.boton = QToolButton()
+        self.boton.setObjectName('seccionPlegable')
+        self.boton.setText(titulo)
+        self.boton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.boton.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.boton.setCheckable(True)
+        caja.addWidget(self.boton)
+        caja.addWidget(contenido)
+
+        def mostrar(abierta):
+            self.boton.setArrowType(Qt.ArrowType.DownArrow if abierta else Qt.ArrowType.RightArrow)
+            contenido.setVisible(abierta)
+
+        self.boton.toggled.connect(mostrar)
+        self.boton.setChecked(expandida)
+        mostrar(expandida)
 
 
 class Trabajo(QThread):
@@ -135,12 +166,15 @@ class VentanaBanco(QMainWindow):
         boton.clicked.connect(funcion)
         return boton
 
-    def _grupo(self, titulo, padre):
-        grupo = QGroupBox(titulo)
-        caja = QVBoxLayout(grupo)
+    def _grupo(self, titulo, padre, expandida=False):
+        contenido = QFrame()
+        contenido.setObjectName('contenidoControles')
+        caja = QVBoxLayout(contenido)
+        caja.setContentsMargins(10, 8, 10, 9)
         caja.setSpacing(8)
-        padre.addWidget(grupo)
-        return grupo, caja
+        seccion = SeccionPlegable(titulo, contenido, expandida)
+        padre.addWidget(seccion)
+        return seccion, caja
 
     def _construir(self):
         contenedor = QWidget()
@@ -170,8 +204,12 @@ class VentanaBanco(QMainWindow):
         controles = QVBoxLayout(lateral)
         controles.setContentsMargins(5, 0, 9, 6)
         controles.setSpacing(6)
-        cuerpo.addWidget(lateral_scroll)
-        _, caja = self._grupo('Fuente de datos', controles)
+        columna_izquierda = QWidget()
+        caja_izquierda = QVBoxLayout(columna_izquierda)
+        caja_izquierda.setContentsMargins(0, 0, 0, 0)
+        caja_izquierda.addWidget(lateral_scroll, 1)
+        cuerpo.addWidget(columna_izquierda)
+        _, caja = self._grupo('Fuente de datos', controles, expandida=True)
         self.fuente = QComboBox()
         self.fuente.addItem('ESP32 · puerto USB', 'ESP32')
         self.fuente.addItem('Simulación · planta ficticia', 'SIMULACION')
@@ -234,7 +272,7 @@ class VentanaBanco(QMainWindow):
         self.aviso.setWordWrap(True)
         caja.addWidget(self.aviso)
 
-        _, caja = self._grupo('Ensayo automático', controles)
+        _, caja = self._grupo('Ensayo automático', controles, expandida=True)
         caja.addWidget(QLabel('Velocidad inicial'))
         self.perfil = QComboBox()
         self.perfil.addItem('1300 RPM', 1300)
@@ -267,7 +305,7 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.boton_duracion)
         caja.addLayout(fila)
         self.boton_preparar = self._boton('Preparar', lambda: self.enviar('auto_preparar'))
-        self.boton_pid = self._boton('Iniciar ciclo PID', lambda: self.iniciar_ciclo('auto_pid'))
+        self.boton_pid = self._boton('Iniciar ciclo PID', lambda: self.iniciar_ciclo('auto_pid'), 'cicloPid')
         fila = QHBoxLayout()
         fila.addWidget(self.boton_preparar)
         fila.addWidget(self.boton_pid)
@@ -286,7 +324,7 @@ class VentanaBanco(QMainWindow):
         self.ayuda_perfil = self._ayuda('Velocidad inicial pendiente de confirmación de la ESP32.')
         caja.addWidget(self.ayuda_perfil)
         self.boton_cancelar = self._boton('Cancelar y liberar freno', lambda: self.enviar('cancelar'), 'cancelar')
-        caja.addWidget(self.boton_cancelar)
+        caja_izquierda.addWidget(self.boton_cancelar)
         fila = QHBoxLayout()
         self.boton_estado = self._boton('Consultar estado', lambda: self.enviar('estado'))
         self.boton_pico = self._boton('Simular pico', lambda: self.enviar('pico_simulado'))
@@ -339,7 +377,7 @@ class VentanaBanco(QMainWindow):
         for valor, nombre in MODOS_AB.items(): self.ab_modo.addItem(nombre, valor)
         self.ab_modo.setCurrentIndex(1)
         caja_ab.addWidget(self.ab_modo)
-        caja_ab.addWidget(self._ayuda('Actuar libera completamente el freno durante el tiempo elegido. Valores pendientes de prueba física.'))
+        caja_ab.addWidget(self._ayuda('Actuar afloja el freno hasta 2° si la caída brusca persiste. Duración inicial de 100 ms.'))
         self.ab_ajustes = QWidget()
         rejilla_ab = QGridLayout(self.ab_ajustes)
         rejilla_ab.setContentsMargins(0, 0, 0, 0)
@@ -372,6 +410,42 @@ class VentanaBanco(QMainWindow):
         caja_ab.addWidget(self.estado_ab); caja_ab.addWidget(self.resumen_ab)
         self.boton_revisar_ab = self._boton('Revisar captura de antibloqueo', self.revisar_antibloqueo)
         caja_ab.addWidget(self.boton_revisar_ab)
+
+        _, caja_pert = self._grupo('Perturbación de prueba', controles)
+        self.duracion_pert = QSpinBox()
+        self.duracion_pert.setRange(50, 500)
+        self.duracion_pert.setValue(200)
+        self.duracion_pert.setSuffix(' ms')
+        self.aumento_pert = QSpinBox()
+        self.aumento_pert.setRange(10, 50)
+        self.aumento_pert.setValue(25)
+        self.aumento_pert.setSuffix(' %')
+        for etiqueta, campo in (('Duración', self.duracion_pert), ('Extra de frenado', self.aumento_pert)):
+            fila_pert = QHBoxLayout()
+            fila_pert.addWidget(QLabel(etiqueta), 1)
+            fila_pert.addWidget(campo)
+            caja_pert.addLayout(fila_pert)
+        fila_momento = QHBoxLayout()
+        etiqueta_momento = QLabel('Momento en la referencia')
+        self.valor_momento_pert = QLabel()
+        fila_momento.addWidget(etiqueta_momento, 1)
+        fila_momento.addWidget(self.valor_momento_pert)
+        caja_pert.addLayout(fila_momento)
+        self.momento_pert = QSlider(Qt.Orientation.Horizontal)
+        self.momento_pert.setAccessibleName('Momento de la perturbación · porcentaje')
+        self.momento_pert.setRange(0, 100)
+        self.momento_pert.setPageStep(10)
+        self.momento_pert.setValue(50)
+        caja_pert.addWidget(self.momento_pert)
+        self.momento_pert.valueChanged.connect(self._actualizar_momento_pert)
+        self.duracion.valueChanged.connect(self._actualizar_momento_pert)
+        self._actualizar_momento_pert()
+        self.boton_armar_pert = self._boton('Armar perturbación', self.armar_perturbacion)
+        self.boton_desarmar_pert = self._boton('Desarmar', lambda: self.enviar('pert_off'))
+        caja_pert.addWidget(self.boton_armar_pert)
+        caja_pert.addWidget(self.boton_desarmar_pert)
+        self.estado_pert = self._ayuda('Pulso para el siguiente Ciclo PID.')
+        caja_pert.addWidget(self.estado_pert)
 
         _, caja = self._grupo('Control manual y calibración', controles)
         fila = QHBoxLayout()
@@ -421,6 +495,7 @@ class VentanaBanco(QMainWindow):
         centro = QWidget()
         centro.setMinimumWidth(720)
         principal = QVBoxLayout(centro)
+        principal.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         principal.setContentsMargins(5, 0, 5, 5)
         principal.setSpacing(12)
         scroll.setWidget(centro)
@@ -441,7 +516,9 @@ class VentanaBanco(QMainWindow):
         fila.addWidget(self.boton_pausa)
         fila.addWidget(self.boton_imagen)
         principal.addLayout(fila)
-        tarjetas = QGridLayout()
+        resumen = QWidget()
+        tarjetas = QGridLayout(resumen)
+        tarjetas.setContentsMargins(0, 0, 0, 0)
         self.valores = {}
         self.unidades = {}
         especificaciones = (
@@ -467,11 +544,21 @@ class VentanaBanco(QMainWindow):
             self.valores[clave] = valor
             self.unidades[clave] = etiqueta
             tarjetas.addWidget(tarjeta, 0, columna)
-        principal.addLayout(tarjetas)
+        principal.addWidget(resumen)
         self.cruda = QCheckBox('Mostrar velocidad cruda · incluye picos')
         self.cruda.setChecked(False)
         self.cruda.toggled.connect(self.redibujar)
-        principal.addWidget(self.cruda)
+        velocidad = QWidget()
+        caja_velocidad = QVBoxLayout(velocidad)
+        caja_velocidad.setContentsMargins(0, 0, 0, 0)
+        fila_velocidad = QHBoxLayout()
+        fila_velocidad.addWidget(self.cruda)
+        self.candidatos_visibles = QCheckBox('Mostrar candidatos de antibloqueo')
+        self.candidatos_visibles.setChecked(True)
+        self.candidatos_visibles.toggled.connect(self.redibujar)
+        fila_velocidad.addWidget(self.candidatos_visibles)
+        fila_velocidad.addStretch()
+        caja_velocidad.addLayout(fila_velocidad)
         self.graficas = {}
         series = {
             'velocidad': ('Seguimiento de velocidad · RPM', [('rpm_mostrada', VERDE, 'Medida / cero estimado'), ('referencia_rpm', AZUL, 'Referencia'), ('rpm_cruda_grafica', NARANJA, 'Cruda')]),
@@ -481,9 +568,13 @@ class VentanaBanco(QMainWindow):
             'pid': ('Contribuciones del controlador', [('pid_p', AZUL, 'P'), ('pid_i', VERDE, 'I'), ('pid_d', NARANJA, 'D')]),
         }
         for clave, (titulo, datos) in series.items():
-            self.graficas[clave] = Grafica(titulo, datos, angular=clave == 'angulo', grande=clave == 'velocidad')
-        principal.addWidget(self.graficas['velocidad'])
+            self.graficas[clave] = Grafica(titulo, datos, angular=clave == 'angulo', grande=clave == 'velocidad',
+                                             con_marcas=clave == 'velocidad')
+        caja_velocidad.addWidget(self.graficas['velocidad'])
+        principal.addWidget(velocidad)
         secundarias = QGridLayout()
+        secundarias.setColumnStretch(0, 1)
+        secundarias.setColumnStretch(1, 1)
         for i, clave in enumerate(('accion', 'angulo', 'error', 'pid')):
             secundarias.addWidget(self.graficas[clave], i // 2, i % 2)
         principal.addLayout(secundarias)
@@ -522,6 +613,7 @@ class VentanaBanco(QMainWindow):
         caja_sensor.addWidget(self.tabla_sensor)
         principal.addWidget(self.paneles_diagnostico)
         principal.addWidget(self._ayuda('El cero tras un segundo sin pulsos es estimado y no se usa como RPM válida del PID. Pausar la vista no pausa la captura. El eje horizontal muestra segundos desde la conexión.'))
+        principal.addStretch()
         self.botones_comando = [self.boton_curva, self.boton_duracion, self.boton_preparar,
             self.boton_pid, self.boton_libre, self.boton_fijo, self.boton_cancelar,
             self.boton_estado, self.boton_pico, self.boton_angulo, self.boton_comando,
@@ -640,6 +732,17 @@ class VentanaBanco(QMainWindow):
 
         self.mensaje('Preparando la fuente y la captura…')
         self._ejecutar('conectar', abrir, conectado)
+
+    def _actualizar_momento_pert(self):
+        momento = self.momento_pert.value()
+        segundos = self.duracion.value() * momento / 100
+        self.valor_momento_pert.setText(f'{momento} % · {numero(segundos, 2)} s')
+
+    def armar_perturbacion(self):
+        momento = self.momento_pert.value()
+        momento_comando = f',{momento}' if momento != 50 else ''
+        self.enviar(f'pert{self.duracion_pert.value()},{self.aumento_pert.value()}{momento_comando}')
+        self.actualizar()
 
     def enviar(self, comando):
         try:
@@ -939,7 +1042,9 @@ class VentanaBanco(QMainWindow):
     def redibujar(self):
         if self.vista:
             for grafica in self.graficas.values():
-                grafica.establecer_datos(self.vista['historia'], self.ventana_tiempo.currentData(), self.cruda.isChecked())
+                grafica.establecer_datos(self.vista['historia'], self.ventana_tiempo.currentData(),
+                                         self.cruda.isChecked(), self.vista.get('marcas_grafica', ()),
+                                         mostrar_candidatos=self.candidatos_visibles.isChecked())
 
     def _controles(self):
         estado = self.actual or {}
@@ -961,6 +1066,24 @@ class VentanaBanco(QMainWindow):
             campo.setEnabled(real and not en_ensayo and not ocupado)
         self.boton_ganancias_pid.setEnabled(conectado and real and not en_ensayo and not ocupado)
         disponible_ab = conectado and real and not en_ensayo and not ocupado and not estado.get('ab_pendiente')
+        espera_pert = estado.get('pert_espera')
+        armada = estado.get('pert_armada')
+        self.boton_armar_pert.setEnabled(disponible_ab and espera_pert is None)
+        self.momento_pert.setEnabled(disponible_ab and espera_pert is None)
+        self.boton_desarmar_pert.setEnabled(disponible_ab and (
+            ((armada is True or estado.get('pert_rechazada')) and espera_pert is None) or
+            (espera_pert is not None and espera_pert >= 5)))
+        if espera_pert is not None:
+            texto_pert = ('Esperando confirmación de la ESP32…' if espera_pert < 5 else
+                          'Sin respuesta · consulta la ESP32 o comprueba el firmware.')
+        elif estado.get('pert_rechazada'):
+            texto_pert = 'La ESP32 rechazó el cambio. Comprueba la versión del firmware.'
+        elif armada is True:
+            momento = estado.get('pert_momento')
+            texto_pert = f'Armada · {50 if momento is None else momento} % del siguiente Ciclo PID.'
+        else:
+            texto_pert = 'Pulso para el siguiente Ciclo PID.'
+        self.estado_pert.setText(texto_pert)
         self.ab_modo.setEnabled(disponible_ab)
         self.ab_ajustes.setEnabled(disponible_ab)
         self.boton_enviar_ab.setEnabled(disponible_ab)

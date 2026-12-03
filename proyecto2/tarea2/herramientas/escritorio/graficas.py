@@ -1,4 +1,5 @@
 """Gráficas nativas con Qt. Conservan los huecos de las mediciones inválidas."""
+from bisect import bisect_left
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -8,6 +9,10 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 VERDE = '#008478'
 AZUL = '#3368e8'
 NARANJA = '#d5692e'
+MARCAS_VELOCIDAD = {
+    'AB_OBS_CANDIDATO': ('#e98118', 'Candidato de antibloqueo'),
+    'PERT_INICIO': ('#cf3048', 'Inicio de perturbación'),
+}
 
 
 def finito(valor):
@@ -20,15 +25,53 @@ def numero(valor, decimales=0):
     return f'{valor:,.{decimales}f}'.replace(',', ' ').replace('.', ',')
 
 
-class Grafica(QWidget):
-    """Dibuja series recibidas de Banco, sin calcular ni interpolar RPM."""
+def ubicar_marcas(historia, marcas):
+    """Usa el reloj de la ESP32 y el tramo PID para ubicar la marca sobre la curva."""
+    tramos = {}
+    for fila in historia:
+        tramo = fila.get('tramo_pid')
+        if tramo is not None and finito(fila.get('tiempo_ms')) and finito(fila.get('t_pc_s')):
+            tramos.setdefault(tramo, []).append(fila)
+    indices = {tramo: ([f['tiempo_ms'] for f in filas], filas) for tramo, filas in tramos.items()}
+    puntos = []
+    for marca in marcas:
+        if marca['tipo'] not in MARCAS_VELOCIDAD or marca['tramo_pid'] not in indices:
+            continue
+        tiempos, filas = indices[marca['tramo_pid']]
+        instante = marca['tiempo_ms']
+        i = bisect_left(tiempos, instante)
+        if i < len(filas) and tiempos[i] == instante:
+            rpm = filas[i].get('rpm_validada')
+            tiempo_pc = filas[i]['t_pc_s']
+        elif 0 < i < len(filas) and 0 < tiempos[i] - tiempos[i-1] <= 250:
+            a, b = filas[i-1], filas[i]
+            anterior, siguiente = a.get('rpm_validada'), b.get('rpm_validada')
+            if not finito(anterior) or not finito(siguiente):
+                continue
+            fraccion = (instante - tiempos[i-1]) / (tiempos[i] - tiempos[i-1])
+            # La interpolación solo sitúa el punto. El evento no contiene una RPM.
+            rpm = anterior + fraccion * (siguiente - anterior)
+            tiempo_pc = a['t_pc_s'] + fraccion * (b['t_pc_s'] - a['t_pc_s'])
+        else:
+            continue
+        if finito(rpm):
+            puntos.append(dict(marca, rpm=rpm, t_pc_s=tiempo_pc))
+    return puntos
 
-    def __init__(self, titulo, series, parent=None, angular=False, grande=False):
+
+class Grafica(QWidget):
+    """Dibuja series sin rellenar huecos en las mediciones de RPM."""
+
+    def __init__(self, titulo, series, parent=None, angular=False, grande=False, con_marcas=False):
         super().__init__(parent)
         self.titulo = titulo
         self.series = series
         self.angular = angular
         self.historia = []
+        self.con_marcas = con_marcas
+        self.mostrar_candidatos = True
+        self.marcas = []
+        self._marcas_dibujadas = []
         self.ventana = 30
         self.mostrar_cruda = False
         self._zona = QRectF()
@@ -38,10 +81,13 @@ class Grafica(QWidget):
         self.setMinimumHeight(275 if grande else 205)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
-    def establecer_datos(self, historia, ventana=30, mostrar_cruda=True):
+    def establecer_datos(self, historia, ventana=30, mostrar_cruda=True, marcas=(), mostrar_candidatos=True):
         self.historia = historia
         self.ventana = ventana
         self.mostrar_cruda = mostrar_cruda
+        self.mostrar_candidatos = mostrar_candidatos
+        visibles = (marca for marca in marcas if mostrar_candidatos or marca['tipo'] != 'AB_OBS_CANDIDATO')
+        self.marcas = ubicar_marcas(historia, visibles) if self.con_marcas else []
         self.update()
 
     def series_visibles(self):
@@ -73,6 +119,17 @@ class Grafica(QWidget):
             ancho = painter.fontMetrics().horizontalAdvance(etiqueta)
             painter.drawText(QPointF(x_leyenda + 17, 48), etiqueta)
             x_leyenda += ancho + 33
+        if self.con_marcas:
+            x_marca = x_leyenda
+            for tipo, (color, etiqueta) in MARCAS_VELOCIDAD.items():
+                if tipo == 'AB_OBS_CANDIDATO' and not self.mostrar_candidatos:
+                    continue
+                painter.setPen(QPen(QColor(color), 1.6))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(QPointF(x_marca + 6, 44), 4, 4)
+                painter.setPen(QColor('#65718a'))
+                painter.drawText(QPointF(x_marca + 17, 48), etiqueta)
+                x_marca += painter.fontMetrics().horizontalAdvance(etiqueta) + 33
         zona = QRectF(66, 65, max(1, self.width() - 85), max(1, self.height() - 101))
         self._zona = zona
         inicio, fin = self.rango_tiempo()
@@ -134,11 +191,42 @@ class Grafica(QWidget):
                     camino.moveTo(punto)
                     trazando = True
             painter.drawPath(camino)
+        self._marcas_dibujadas = []
+        visibles = [(marca, QPointF(x(marca['t_pc_s']), y(marca['rpm'])))
+                    for marca in self.marcas if inicio <= marca['t_pc_s'] <= fin]
+        candidatos = [punto for marca, punto in visibles if marca['tipo'] == 'AB_OBS_CANDIDATO']
+        anillos = []
+        for marca, centro in visibles:
+            color, etiqueta = MARCAS_VELOCIDAD[marca['tipo']]
+            perturbacion = marca['tipo'] == 'PERT_INICIO'
+            cerca = perturbacion and any(math.hypot(centro.x() - p.x(), centro.y() - p.y()) <= 12
+                                         for p in candidatos)
+            if cerca:
+                # El contorno conserva el centro y hace visible la perturbación junto al candidato.
+                anillos.append((centro, color))
+            else:
+                radio = 6.5 if perturbacion else 3.5
+                painter.setPen(QPen(QColor(color), 2 if perturbacion else 1.4))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(centro, radio, radio)
+            detalle = (f"{marca['valor']}° al servo" if perturbacion else
+                       numero(marca['valor'] / 100, 2) + ' RPM de exceso')
+            self._marcas_dibujadas.append((centro, f"{etiqueta} · {detalle}", 12 if cerca else 9))
+        for centro, color in anillos:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(color), 2))
+            painter.drawEllipse(centro, 9, 9)
         painter.restore()
 
     def mouseMoveEvent(self, evento):
         if not self.historia or not self._zona.contains(evento.position()):
             QToolTip.hideText()
+            return
+        detalles = [texto for centro, texto, radio in self._marcas_dibujadas
+                    if math.hypot(centro.x() - evento.position().x(),
+                                  centro.y() - evento.position().y()) <= radio]
+        if detalles:
+            QToolTip.showText(evento.globalPosition().toPoint(), '\n'.join(detalles), self)
             return
         instante = self._inicio + (evento.position().x() - self._zona.left()) / self._zona.width() * (self._fin - self._inicio)
         dato = min(self.historia, key=lambda d: abs(d.get('t_pc_s', 0) - instante))

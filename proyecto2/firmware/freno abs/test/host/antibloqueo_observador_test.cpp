@@ -21,6 +21,12 @@ int main(){
   assert(o.actualizar(muestra(280,80),true,true)==Cambio::Ninguno);
   assert(o.actualizar(muestra(300,80),true,true)==Cambio::Deteccion);
   assert(o.leer().confirmadoUs==60000 && o.leer().intervaloUs==200000);
+  // El escalon sigue en la ventana larga, pero los ultimos 60 ms ya se estabilizaron.
+  float reciente = NAN;
+  uint32_t intervalo = 0;
+  assert(o.excesoReciente(60000, 100000, reciente, intervalo));
+  assert(intervalo == 60000 && std::fabs(reciente) < 1e-5f);
+  assert(!o.excesoReciente(61000, 70000, reciente, intervalo));
   for(uint32_t t=320;t<440;t+=20)assert(o.actualizar(muestra(t,80),true,true)==Cambio::Ninguno);
   assert(o.actualizar(muestra(440,80),true,true)==Cambio::FinEpisodio);
   // No se exige que la velocidad posterior siga por encima de 400 RPM.

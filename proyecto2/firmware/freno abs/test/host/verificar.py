@@ -73,6 +73,7 @@ with tempfile.TemporaryDirectory(prefix="freno_ensayos_") as temporal:
     for periodo in (20, 50):
         subprocess.run([str(ejecutable_activa), str(periodo)], check=True)
         subprocess.run([str(ejecutable_activa), str(periodo), "cancelar_liberacion"], check=True)
+        subprocess.run([str(ejecutable_activa), str(periodo), "prioridad_pulso"], check=True)
     print("Liberacion real del servo simulado y retorno sin fallo temporal a 20 y 50 ms.")
     for periodo in (20, 50):
         assert huellas_ab[False, periodo] == huellas_ab[True, periodo], "El observador altera el PID o el servo"

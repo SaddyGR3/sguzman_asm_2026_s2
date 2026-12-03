@@ -54,6 +54,7 @@ void terminar(Estado destino, const char *motivo) {
   // La orden directa tambien detiene cualquier rampa pendiente.
   if (eraPID) Freno::aplicarAccion(0);
   else Freno::fijarAngulo(anguloLiberado);
+  ControlPID::terminarPerturbacion(destino != Estado::Finalizado);
   if (eraPID) ControlPID::informarTemporizacion();
   ControlPID::reiniciar();
   Registro::emitirEvento(motivo, static_cast<int>(numeroEnsayo), micros());
@@ -266,6 +267,7 @@ void iniciarEnsayo(Estado modo, int angulo, bool automatico = false) {
   if (modo == Estado::Pid) Freno::aplicarAccion(accionInicial);
   confirmandoFin = false;
   cambiarEstado(modo);
+  if (modo == Estado::Pid) ControlPID::iniciarPerturbacionPid(duracionMs);
 }
 
 }

@@ -115,6 +115,24 @@ class PruebasAntibloqueo(unittest.TestCase):
             p.write_text('tiempo_ms,tipo,valor\n0,ENSAYO_PID_INICIO,1\n')
             self.assertFalse(any(f['tipo'].startswith('AB_') for f in leer_eventos(tmp)[0]))
 
+    def test_duracion_candidato_usa_su_propio_ensayo_y_archivo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            carpeta = Path(tmp)
+            encabezado = 'tiempo_ms,tipo,valor\n'
+            (carpeta / 'eventos_1.csv').write_text(encabezado +
+                '100,AB_OBS_CANDIDATO,5909\n133,AB_OBS_DESCARTE,1\n'
+                '210,AB_OBS_CANDIDATO,5900\n210,AB_OBS_DESCARTE,1\n'
+                '250,AB_OBS_CANDIDATO,6200\n300,AB_OBS_DETECCION,7100\n'
+                '340,AB_OBS_CANDIDATO,5900\n349,ENSAYO_PID_FIN_PARADA,1\n'
+                '350,AB_OBS_DESCARTE,1\n370,AB_OBS_CANDIDATO,5900\n'
+                '-1,REINICIO,1\n400,AB_OBS_DESCARTE,1\n'
+                '450,AB_OBS_CANDIDATO,5900\n')
+            (carpeta / 'eventos_2.csv').write_text(encabezado + '470,AB_OBS_DESCARTE,1\n')
+            filas, _ = leer_eventos(carpeta)
+            duraciones = [f['duracion_candidato_ms'] for f in filas
+                         if f['tipo'] in ('AB_OBS_DESCARTE', 'AB_OBS_DETECCION')]
+            self.assertEqual(duraciones, [33, 0, 50, None, None, None])
+
     def test_comparacion_advierte_cambios_de_antibloqueo(self):
         from test_muestreo import captura
         from comparar_capturas import comparar
@@ -126,6 +144,32 @@ class PruebasAntibloqueo(unittest.TestCase):
             self.assertFalse(any('antibloqueo' in x for x in comparar(a, b)['avisos']))
             b.configuracion['AB_CFG_MODO'] = 2
             self.assertTrue(any('antibloqueo' in x for x in comparar(a, b)['avisos']))
+
+    def test_barra_envia_momento_y_muestra_lo_confirmado(self):
+        from PySide6.QtWidgets import QApplication
+        from escritorio.ventana import VentanaBanco
+        app = QApplication.instance() or QApplication([])
+        b = self.banco()
+        v = VentanaBanco(b, temporizadores=False)
+        self.assertEqual(v.momento_pert.value(), 50)
+        v.momento_pert.setValue(25)
+        self.assertIn('1,50 s', v.valor_momento_pert.text())
+        v.armar_perturbacion()
+        self.assertEqual(b.ordenes.get_nowait(), 'pert200,25,25')
+        b.fila('eventos', ['0', 'PERT_MOMENTO_PCT', '25'])
+        b.fila('eventos', ['0', 'PERT_CONFIGURADA', '1'])
+        v.momento_pert.setValue(75)
+        v.actualizar()
+        self.assertIn('25 %', v.estado_pert.text())
+        for comando in ('pert200,25,0', 'pert200,25,100', 'pert200,25'):
+            self.assertEqual(validar_comando(comando), comando)
+        with self.assertRaises(ValueError):
+            validar_comando('pert200,25,101')
+        b.fila('eventos', ['0', 'PERT_RECHAZADA', '1'])
+        with self.assertRaises(ValueError):
+            b.enviar('auto_pid')
+        v.close()
+        app.processEvents()
 
     def test_controles_y_revision_nativa(self):
         from PySide6.QtWidgets import QApplication

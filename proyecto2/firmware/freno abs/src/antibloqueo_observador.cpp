@@ -77,4 +77,21 @@ Cambio Observador::actualizar(const Muestra &m, bool valida, bool frenando) {
   }
   return Cambio::Ninguno;
 }
+bool Observador::excesoReciente(uint32_t minimoUs, uint32_t maximoUs, float &exceso,
+                               uint32_t &intervaloUs) const {
+  if (cantidad_ < 2) return false;
+  const Muestra &actual = historia_[(inicio_ + cantidad_ - 1) % capacidad];
+  for (size_t i = cantidad_ - 1; i > 0; --i) {
+    const Muestra &previa = historia_[(inicio_ + i - 1) % capacidad];
+    const uint32_t dt = actual.instanteUs - previa.instanteUs;
+    if (dt > maximoUs) return false;
+    if (dt >= minimoUs) {
+      exceso = (previa.rpm - actual.rpm) - (previa.referencia - actual.referencia);
+      intervaloUs = dt;
+      return true;
+    }
+  }
+  return false;
+}
+
 }

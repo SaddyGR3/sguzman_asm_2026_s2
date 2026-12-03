@@ -6,6 +6,12 @@ Guía de estudio del diseño discutido el 2 de diciembre de 2026.
 
 Para consultar qué ajustar en la maqueta, usar también `AJUSTE_ANTIBLOQUEO.md`. Este documento explica la lógica y sus motivos.
 
+**Versión de prueba con afloje parcial.** La actuación sigue desactivada al arrancar. En **Actuar**, una detección confirmada puede aflojar el servo hasta 2° respecto a la orden aplicada, con límite de 45° y una duración inicial de 100 ms. La integral conserva el mismo valor durante el afloje y la rampa de regreso. La rampa parte de la orden reducida y aumenta hasta alcanzar lo que pide el PID. La integración normal continúa en el cálculo siguiente.
+
+Antes de aflojar, el firmware compara la caída reciente con la caída de referencia usando lecturas separadas por entre 60 y 100 ms. Aplica el mismo umbral de pendiente que en la ventana larga, escalado por el intervalo real. Con 50 RPM en 200 ms, eso equivale a exigir 15 RPM en 60 ms. Si falta historial, la caída reciente queda por debajo del límite o el PID ya pide aflojar al menos lo mismo, la detección se guarda y aparece **Actuación omitida**.
+
+Esta versión sustituye la liberación completa y el reajuste de la integral descritos más abajo. Esas secciones documentan la versión probada anteriormente. Para comparar en la maqueta, usar el mismo Ciclo PID y el mismo pulso en Solo observar y Actuar.
+
 ## 1. Qué problema queremos resolver
 
 El PID intenta que la velocidad del disco siga una referencia de frenado. Si el disco gira demasiado rápido respecto de esa curva, aumenta el freno. Si gira demasiado lento, lo reduce.

@@ -19,7 +19,7 @@ if importlib.util.find_spec('PySide6') is None:
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtWidgets import QApplication, QFileDialog, QScrollArea
-from escritorio.ventana import VentanaBanco
+from escritorio.ventana import SeccionPlegable, VentanaBanco
 from panel_frenado import Banco, DestinoCSV, validar_comando
 from registrar_ensayo import Registro
 import banco_frenado
@@ -253,6 +253,7 @@ class PruebasEscritorio(unittest.TestCase):
         ventana = self.crear(banco)
         ventana.show()
         ventana.activateWindow()
+        ventana.grupo_ganancias_pid.boton.setChecked(True)
         campo = ventana.ganancias_pid['kp']
         campo.setFocus()
         self.app.processEvents()
@@ -405,6 +406,10 @@ class PruebasEscritorio(unittest.TestCase):
         ventana = self.crear()
         ventana.fuente.setCurrentIndex(1)
         ventana.show()
+        secciones = {w.boton.text(): w.boton for w in ventana.findChildren(SeccionPlegable)}
+        self.assertNotIn('Señal y temporización', secciones)
+        self.assertNotIn('Velocidad y eventos', secciones)
+        self.assertFalse(secciones['Antibloqueo'].isChecked())
         for ancho in (1080, 1440):
             ventana.resize(ancho, 940)
             self.app.processEvents()
@@ -414,13 +419,18 @@ class PruebasEscritorio(unittest.TestCase):
             for campo in ganancias:
                 self.assertGreater(campo.lineEdit().width(), 40)
             cajas = ventana.cajas_diagnostico
-            self.assertEqual(len({caja.y() for caja in cajas}), 1)
-            self.assertLess(cajas[0].x(), cajas[1].x())
-            self.assertLess(cajas[1].x(), cajas[2].x())
+            posiciones = [caja.mapTo(ventana.paneles_diagnostico, caja.rect().topLeft()) for caja in cajas]
+            self.assertEqual(len({pos.y() for pos in posiciones}), 1)
+            self.assertLess(posiciones[0].x(), posiciones[1].x())
+            self.assertLess(posiciones[1].x(), posiciones[2].x())
             self.assertEqual(len(ventana.etiquetas_diagnostico), 17)
             self.assertFalse(cajas[0].findChildren(QScrollArea))
             for etiqueta in ventana.etiquetas_diagnostico.values():
                 self.assertTrue(cajas[0].rect().contains(etiqueta.geometry()))
+        secciones['Ensayo automático'].click()
+        self.assertFalse(ventana.boton_pid.isVisible())
+        self.assertTrue(ventana.boton_cancelar.isVisible())
+        self.assertTrue(ventana.graficas['velocidad'].isVisible())
 
     def test_error_conexion_libera_controles(self):
         ventana = self.crear()

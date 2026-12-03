@@ -21,6 +21,7 @@ class Observador {
   bool configurar(const Configuracion &configuracion);
   void reiniciar();
   Cambio actualizar(const Muestra &muestra, bool valida, bool frenando);
+  bool excesoReciente(uint32_t minimoUs, uint32_t maximoUs, float &exceso, uint32_t &intervaloUs) const;
   const Evaluacion &leer() const { return evaluacion_; }
  private:
   static constexpr size_t capacidad = 64;

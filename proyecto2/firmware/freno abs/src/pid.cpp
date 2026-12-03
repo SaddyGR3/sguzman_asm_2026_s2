@@ -57,7 +57,7 @@ bool Controlador::configurar(const Parametros &p) {
   return configurado_;
 }
 
-bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora, float accionBase, bool anticipado) {
+bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora, float accionBase, bool anticipado, bool integrar) {
   if (!configurado_) { invalidar(Estado::SinConfigurar); return false; }
   if (!m.valida || !isfinite(m.rpm) || m.rpm < 0 ||
       static_cast<int32_t>(ahora - m.instanteUs) < 0 ||
@@ -88,7 +88,7 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora,
   }
   // La derivada usa la medicion. Un cambio de referencia no produce un golpe D.
   const float terminoD = parametros_.kd * derivadaFiltrada_;
-  const float incremento = parametros_.ki * error * (dtUs * 1e-6f);
+  const float incremento = integrar ? parametros_.ki * error * (dtUs * 1e-6f) : 0;
   const float candidata = integral_ + incremento;
   const float peticionCandidata = accionBase + terminoP + candidata + terminoD;
   if (!isfinite(error) || !isfinite(terminoP) || !isfinite(terminoD) ||
@@ -102,12 +102,12 @@ bool Controlador::actualizar(float referencia, const Muestra &m, uint32_t ahora,
   // La anticipacion reduce la suma de forma continua al cruzar la referencia.
   // Sin base se conserva la liberacion completa bajo referencia.
   const bool liberar = !anticipado && error < 0;
-  if (liberar) {
+  if (integrar && liberar) {
     // Liberar el freno no borra lo aprendido. El error negativo descarga I.
     // Se permite descargar aun si P + I + D queda bajo el limite inferior.
     integral_ = integralAcotada;
   }
-  else if (!((peticionCandidata > 1 && incremento > 0) ||
+  else if (integrar && !((peticionCandidata > 1 && incremento > 0) ||
              (peticionCandidata < 0 && incremento < 0))) {
     // La integral se expresa en unidades de accion y queda acotada.
     integral_ = integralAcotada;

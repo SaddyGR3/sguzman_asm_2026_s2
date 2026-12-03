@@ -16,23 +16,25 @@ class Intervencion {
     reiniciar();
     return valido_;
   }
-  void reiniciar() { fase_ = Fase::Seguimiento; inicioUs_ = ultimoUs_ = 0; orden_ = 0; alcanzo_ = false; }
+  void reiniciar() { fase_ = Fase::Seguimiento; inicioUs_ = ultimoUs_ = 0; orden_ = 0; }
   Fase fase() const { return fase_; }
   bool mantenerLiberacion(uint32_t ahoraUs) const {
     return fase_ == Fase::Liberacion && ahoraUs - inicioUs_ < duracionUs_;
   }
-  float seleccionar(bool deteccion, float solicitud, uint32_t ahoraUs, bool permitirFin = true) {
+  bool iniciar(float ordenLiberada, uint32_t ahoraUs) {
+    if (!valido_ || fase_ != Fase::Seguimiento ||
+        !isfinite(ordenLiberada) || ordenLiberada < 0 || ordenLiberada > 1) return false;
+    fase_ = Fase::Liberacion;
+    inicioUs_ = ahoraUs;
+    orden_ = ordenLiberada;
+    return true;
+  }
+  float seleccionar(float solicitud, uint32_t ahoraUs) {
     if (!valido_ || !isfinite(solicitud) || solicitud < 0 || solicitud > 1) return NAN;
-    if (fase_ == Fase::Seguimiento && deteccion) {
-      fase_ = Fase::Liberacion;
-      inicioUs_ = ahoraUs;
-      orden_ = 0;
-    }
     if (fase_ == Fase::Liberacion) {
-      if (mantenerLiberacion(ahoraUs)) return 0;
+      if (mantenerLiberacion(ahoraUs)) return orden_;
       fase_ = Fase::Retorno;
       ultimoUs_ = ahoraUs;
-      orden_ = 0;
     }
     if (fase_ == Fase::Retorno) {
       const uint32_t dtUs = ahoraUs - ultimoUs_;
@@ -40,8 +42,7 @@ class Intervencion {
       const float techo = orden_ + aumento_ * (dtUs * 1e-6f);
       orden_ = solicitud < techo ? solicitud : techo;
       ultimoUs_ = ahoraUs;
-      alcanzo_ = orden_ >= solicitud;
-      if (alcanzo_ && permitirFin) fase_ = Fase::Finalizada;
+      if (orden_ >= solicitud) fase_ = Fase::Finalizada;
       return orden_;
     }
     return solicitud;
@@ -49,14 +50,9 @@ class Intervencion {
   void pausarRetorno(uint32_t ahoraUs) {
     if (fase_ == Fase::Retorno) ultimoUs_ = ahoraUs;
   }
-  bool finalizarRetorno(bool compatible) {
-    if (fase_ != Fase::Retorno || !alcanzo_ || !compatible) return false;
-    fase_ = Fase::Finalizada;
-    return true;
-  }
  private:
   Fase fase_ = Fase::Seguimiento;
-  bool valido_ = false, alcanzo_ = false;
+  bool valido_ = false;
   uint32_t duracionUs_ = 0, inicioUs_ = 0, ultimoUs_ = 0;
   float aumento_ = 0, orden_ = 0;
 };

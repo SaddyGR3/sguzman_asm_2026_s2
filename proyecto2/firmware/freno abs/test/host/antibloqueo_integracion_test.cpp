@@ -25,17 +25,49 @@ void avanzar(uint32_t us,uint32_t periodo){
  }
 }
 void comando(const std::string &s){Serial.entrada=s+"\n";loop();}
+void probarPrioridadPulso() {
+  comando("tiempo6000");
+  comando("pert500,50,3");
+  comando("preparar");
+  avanzar(64000,8000);
+  comando("pid");
+  assert(Ensayos::leerEstado() == Ensayos::Estado::Pid);
+  avanzar(220000,8000);
+  assert(Serial.salida.find(",PERT_INICIO,") != std::string::npos);
+  for (int paso = 0; paso < 430; ++paso) {
+    const int anterior = Freno::leerAngulo();
+    const int pedido = Freno::anguloParaAccion(ControlPID::leer().limitada);
+    avanzar(1000, 8000 + 8 * paso);
+    if (Serial.salida.find(",AB_LIBERACION_INICIO,") == std::string::npos) continue;
+    assert(anterior == Configuracion::anguloMinimoEnsayo);
+    assert(pedido >= anterior + Configuracion::antibloqueoAflojeGrados);
+    assert(Freno::leerAngulo() >= anterior + Configuracion::antibloqueoAflojeGrados);
+    assert(Serial.salida.find(",PERT_INTERRUMPIDA,") != std::string::npos);
+    assert(Serial.salida.find(",PERT_FIN,") == std::string::npos);
+    avanzar(550000, 12000);
+    assert(Serial.salida.find(",PERT_FIN,") == std::string::npos);
+    return;
+  }
+  std::cerr << Serial.salida;
+  assert(false && "El antibloqueo debe cortar el pulso aunque el PID ya pida aflojar");
+}
 int main(int argc,char **argv){
  assert(argc==2 || argc==3);setup();comando("periodo"+std::string(argv[1]));
  comando("kp0.00001");comando("ki0.001");comando("kd0");
+ if (argc == 3 && std::string(argv[2]) == "prioridad_pulso") {
+   probarPrioridadPulso();
+   return 0;
+ }
  comando("preparar");avanzar(64000,8000);comando("pid");
  assert(Ensayos::leerEstado()==Ensayos::Estado::Pid);
  avanzar(220000,8000);
  bool detectado=false, regreso=false;
  uint64_t inicioLiberacion=0;
  float integralPrevia=0;
+ int anguloLiberacion=0;
  for(int paso=0;paso<1200;++paso){
-   avanzar(1000,16000);
+   const int anguloPrevio = Freno::leerAngulo();
+   avanzar(1000, 8000 + 8 * (paso < 500 ? paso : 500));
    const bool activo=Serial.salida.find("AB_LIBERACION_INICIO")!=std::string::npos;
    if(activo && !detectado){
      detectado=true;inicioLiberacion=relojUs;
@@ -43,7 +75,9 @@ int main(int argc,char **argv){
      const auto pos=Serial.salida.find(etiqueta);
      assert(pos!=std::string::npos);
      integralPrevia=std::stoi(Serial.salida.substr(pos+etiqueta.size()))/1000000.0f;
-     assert(Freno::leerAccionAplicada()==0);
+     anguloLiberacion = Freno::leerAngulo();
+     assert(anguloLiberacion == anguloPrevio + Configuracion::antibloqueoAflojeGrados);
+     assert(anguloLiberacion < Configuracion::anguloLiberado);
      if(argc==3 && std::string(argv[2])=="cancelar_liberacion"){
        comando("cancelar");
        assert(Ensayos::leerEstado()==Ensayos::Estado::Cancelado);
@@ -55,18 +89,17 @@ int main(int argc,char **argv){
      }
    }
    if(detectado && relojUs-inicioLiberacion<Configuracion::antibloqueoLiberacionUs){
-     assert(Freno::leerAccionAplicada()==0);
+     assert(Freno::leerAngulo()==anguloLiberacion);
      assert(!ControlPID::leer().disponible);
    }
+   if(regreso && Serial.salida.find("AB_RETORNO_FIN")==std::string::npos)
+     assert(std::fabs(ControlPID::leer().i-integralPrevia)<1.1e-6f);
    if(detectado && !regreso && Serial.salida.find("AB_RETORNO_INICIO")!=std::string::npos){
      regreso=true;
      assert(relojUs-inicioLiberacion>=Configuracion::antibloqueoLiberacionUs);
      assert(ControlPID::leer().disponible && ControlPID::leer().dtUs==0);
-     // La integral se reajusta al retorno para cancelar base, P y D acumulados.
-     assert(std::fabs(ControlPID::leer().limitada-Freno::leerAccionAplicada())<1e-6f);
-     assert(Serial.salida.find("AB_I_SEGUIMIENTO_X1000000")!=std::string::npos);
-     assert(std::fabs(ControlPID::leer().i-integralPrevia)>.001f);
-     assert(Freno::leerAccionAplicada()==0);
+     assert(std::fabs(ControlPID::leer().i-integralPrevia)<1.1e-6f);
+     assert(Freno::leerAngulo()>=anguloLiberacion);
    }
  }
  assert(detectado==(Configuracion::antibloqueoActuacionHabilitada && Configuracion::antibloqueoObservadorHabilitado));

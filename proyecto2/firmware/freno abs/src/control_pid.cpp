@@ -23,7 +23,48 @@ Antibloqueo::Ajustes ajustesAB = Antibloqueo::iniciales(), borradorAB = ajustesA
 bool editandoAB = false, borradorABValido = false;
 bool actuarAntibloqueo() { return ajustesAB.modo == 2; }
 bool observacionIniciada = false;
-bool integralEnLimite = false;
+struct Pulso {
+  bool armado = false, programado = false, activo = false;
+  uint32_t duracionMs = 0, inicioProgramadoMs = 0, inicioUs = 0;
+  int aumentoPct = 0, momentoPct = 50;
+  float orden = 0, ordenAntesDelPulso = 0;
+} pulso;
+
+void cerrarPulso(bool interrumpido) {
+  if (!pulso.activo) return;
+  pulso.activo = false;
+  Registro::emitirEvento(interrumpido ? "PERT_INTERRUMPIDA" : "PERT_FIN",
+                        static_cast<int>((micros() - pulso.inicioUs) / 1000U), micros());
+}
+
+float accionConPerturbacion(float solicitud, uint32_t ahora) {
+  if (pulso.activo && ahora - pulso.inicioUs >= pulso.duracionMs * 1000U)
+    cerrarPulso(false);
+  if (actuarAntibloqueo() && intervencion.fase() != Antibloqueo::Fase::Seguimiento) {
+    if (pulso.programado) Registro::emitirEvento("PERT_OMITIDA", 1, ahora);
+    pulso.programado = false;
+    cerrarPulso(true);
+    return solicitud;
+  }
+  if (pulso.programado && Ensayos::leerTiempoEnsayoMs() >= pulso.inicioProgramadoMs) {
+    pulso.programado = false;
+    pulso.ordenAntesDelPulso = solicitud;
+    pulso.orden = fminf(1.0f, solicitud + pulso.aumentoPct / 100.0f);
+    const int normal = Freno::anguloParaAccion(solicitud);
+    const int extra = Freno::anguloParaAccion(pulso.orden);
+    if (normal == extra) {
+      Registro::emitirEvento("PERT_OMITIDA", 2, ahora);
+      return solicitud;
+    }
+    pulso.activo = true;
+    pulso.inicioUs = ahora;
+    const uint32_t inicioEnsayoMs = Ensayos::leerTiempoEnsayoMs();
+    Registro::emitirEvento("PERT_INICIO", extra, ahora);
+    Registro::emitirEvento("PERT_INICIO_ENSAYO_MS", inicioEnsayoMs, ahora);
+    Registro::emitirEvento("PERT_ANGULO_BASE", normal, ahora);
+  }
+  return pulso.activo ? fmaxf(solicitud, pulso.orden) : solicitud;
+}
 bool observar(const Medicion::Lectura &l, uint32_t ahoraUs, uint32_t ahoraMs, float accionPrevia) {
   if (ajustesAB.modo == 0) return false;
   if (!observacionIniciada) {
@@ -33,7 +74,8 @@ bool observar(const Medicion::Lectura &l, uint32_t ahoraUs, uint32_t ahoraMs, fl
     observacionIniciada = true;
     Registro::emitirEvento("AB_OBS_MODO", actuarAntibloqueo() ? 2 : 1, ahoraUs);
     if (actuarAntibloqueo()) {
-      Registro::emitirEvento("AB_SEGUIMIENTO_I", 1, ahoraUs);
+      Registro::emitirEvento("AB_I_CONGELADA", 1, ahoraUs);
+      Registro::emitirEvento("AB_AFLOJE_GRADOS", Configuracion::antibloqueoAflojeGrados, ahoraUs);
       Registro::emitirEvento("AB_LIBERACION_US", (ajustesAB.liberacion * 1000U), ahoraUs);
       Registro::emitirEvento("AB_AUMENTO_X1000", static_cast<int>((ajustesAB.aumento / 1000.0f) * 1000), ahoraUs);
     }
@@ -71,21 +113,45 @@ bool observar(const Medicion::Lectura &l, uint32_t ahoraUs, uint32_t ahoraMs, fl
   }
   return cambio == Antibloqueo::Cambio::Deteccion;
 }
-float seleccionarAccion(bool deteccion, float solicitud, uint32_t ahoraUs) {
-  const auto previa = intervencion.fase();
-  const float accion = intervencion.seleccionar(deteccion, solicitud, ahoraUs, false);
-  const auto fase = intervencion.fase();
-  if (previa != fase) {
-    if (fase == Antibloqueo::Fase::Liberacion) {
-      Registro::emitirEvento("AB_I_PAUSA_X1000000", static_cast<int>(controlador.leer().i * 1000000), ahoraUs);
-      controlador.suspenderMedicion(); // Preserva I, reinicia tiempos y memoria derivativa.
-      Registro::emitirEvento("AB_LIBERACION_INICIO", 0, ahoraUs);
-    } else {
-      if (previa == Antibloqueo::Fase::Liberacion)
-        Registro::emitirEvento("AB_RETORNO_INICIO", 0, ahoraUs);
-    }
+void intentarLiberacion(float solicitud, uint32_t ahoraUs) {
+  if (intervencion.fase() != Antibloqueo::Fase::Seguimiento) return;
+  float exceso = 0;
+  uint32_t intervaloUs = 0;
+  const uint32_t ventanaUs = ajustesAB.ventana * 1000U;
+  const uint32_t minimoUs = ventanaUs < Configuracion::antibloqueoRecienteMinUs
+      ? ventanaUs : Configuracion::antibloqueoRecienteMinUs;
+  if (!observador.excesoReciente(minimoUs, Configuracion::antibloqueoRecienteMaxUs,
+                                exceso, intervaloUs)) {
+    Registro::emitirEvento("AB_ACTUACION_OMITIDA", 1, ahoraUs);
+    return;
   }
-  return accion;
+  Registro::emitirEvento("AB_EXCESO_RECIENTE_X100", static_cast<int>(exceso * 100), ahoraUs);
+  Registro::emitirEvento("AB_INTERVALO_RECIENTE_US", intervaloUs, ahoraUs);
+  // El umbral mantiene la misma pendiente que en la ventana larga.
+  const float umbral = ajustesAB.exceso * (intervaloUs / static_cast<float>(ventanaUs));
+  if (exceso < umbral) {
+    Registro::emitirEvento("AB_ACTUACION_OMITIDA", 2, ahoraUs);
+    return;
+  }
+  const int liberado = Configuracion::anguloLiberado;
+  const int grados = liberado - Configuracion::anguloMinimoEnsayo;
+  const int objetivo = Freno::leerAngulo() + Configuracion::antibloqueoAflojeGrados;
+  const int angulo = objetivo < liberado ? objetivo : liberado;
+  // El pulso puede imponer más freno aunque el PID ya pida aflojar.
+  const bool pulsoVigente = pulso.activo && ahoraUs - pulso.inicioUs < pulso.duracionMs * 1000U;
+  const float ordenVigente = pulsoVigente ? fmaxf(solicitud, pulso.orden) : solicitud;
+  if (Freno::anguloParaAccion(ordenVigente) >= angulo) {
+    Registro::emitirEvento("AB_ACTUACION_OMITIDA", 3, ahoraUs);
+    return;
+  }
+  // Al cortar el pulso, respetar una solicitud del PID que ya afloje más.
+  const float accion = fminf(solicitud, (liberado - angulo) / static_cast<float>(grados));
+  if (intervencion.iniciar(accion, ahoraUs)) {
+    Registro::emitirEvento("AB_I_PAUSA_X1000000", static_cast<int>(controlador.leer().i * 1000000), ahoraUs);
+    controlador.suspenderMedicion();
+    Registro::emitirEvento("AB_LIBERACION_INICIO", Freno::anguloParaAccion(accion), ahoraUs);
+    // La selección de la orden final interrumpe el pulso en esta misma actualización.
+  }
 }
 uint32_t tiempoCalculoUs = 0;
 uint32_t periodoActivoUs = Configuracion::periodoPidUs;
@@ -114,6 +180,8 @@ void informarAntibloqueo() {
       "AB_CFG_LIBERACION", "AB_CFG_AUMENTO"};
   for (int i = 0; i < 9; ++i) Registro::emitirEvento(eventos[i], valores[i], t);
   Registro::emitirEvento("AB_CFG_FIN", 1, t);
+  if (pulso.armado) Registro::emitirEvento("PERT_MOMENTO_PCT", pulso.momentoPct, t);
+  Registro::emitirEvento("PERT_ARMADA", pulso.armado ? 1 : 0, t);
 }
 void descartarAntibloqueo() { editandoAB = borradorABValido = false; }
 bool editarAntibloqueo() {
@@ -157,7 +225,46 @@ bool aplicarAntibloqueo() {
   informarAntibloqueo();
   return true;
 }
+void configurarPerturbacion(int duracionMs, int aumentoPct, int momentoPct) {
+  if (Ensayos::estaActivo() || (duracionMs != 0 &&
+      (duracionMs < 50 || duracionMs > 500 || aumentoPct < 10 || aumentoPct > 50 ||
+       momentoPct < 0 || momentoPct > 100))) {
+    Registro::emitirEvento("PERT_RECHAZADA", 1, micros());
+    return;
+  }
+  pulso.armado = duracionMs != 0;
+  pulso.duracionMs = duracionMs;
+  pulso.aumentoPct = aumentoPct;
+  pulso.momentoPct = momentoPct;
+  const uint32_t t = micros();
+  if (pulso.armado) Registro::emitirEvento("PERT_MOMENTO_PCT", pulso.momentoPct, t);
+  Registro::emitirEvento("PERT_CONFIGURADA", pulso.armado ? 1 : 0, t);
+}
+
+void iniciarPerturbacionPid(uint32_t duracionEnsayoMs) {
+  if (!pulso.armado) return;
+  pulso.armado = false;
+  const uint32_t t = micros();
+  Registro::emitirEvento("PERT_ARMADA", 0, t);
+  pulso.inicioProgramadoMs = duracionEnsayoMs * pulso.momentoPct / 100U;
+  pulso.programado = true;
+  Registro::emitirEvento("PERT_INICIO_PROGRAMADO_MS", pulso.inicioProgramadoMs, t);
+  Registro::emitirEvento("PERT_DURACION_MS", pulso.duracionMs, t);
+  Registro::emitirEvento("PERT_AUMENTO_PCT", pulso.aumentoPct, t);
+}
+
+void terminarPerturbacion(bool cancelarArmado) {
+  if (cancelarArmado && pulso.armado) {
+    pulso.armado = false;
+    Registro::emitirEvento("PERT_ARMADA", 0, micros());
+  }
+  if (pulso.programado) Registro::emitirEvento("PERT_OMITIDA", 4, micros());
+  pulso.programado = false;
+  cerrarPulso(true);
+}
+
 void iniciar() {
+  pulso = Pulso{};
   ajustesAB = Antibloqueo::iniciales();
   descartarAntibloqueo();
   activas = {Configuracion::pidKp, Configuracion::pidKi, Configuracion::pidKd};
@@ -224,7 +331,6 @@ void reiniciar() {
   intervencion.configurar((ajustesAB.liberacion * 1000U),
       (ajustesAB.aumento / 1000.0f));
   observacionIniciada = false;
-  integralEnLimite = false;
   tiempoCalculoUs = calculos = dtMinimoUs = dtMaximoUs = calculoMaximoUs = omitidosMaximos = 0;
 }
 bool precargarArranque(float accion) {
@@ -256,16 +362,28 @@ void actualizar() {
   const bool valida = actuando ? Ensayos::lecturaPidConfiable() : l.valida;
   if (actuando && actuarAntibloqueo() && intervencion.mantenerLiberacion(ahora)) {
     observar(l, ahora, instanteReferenciaMs, accionPrevia);
-    // La orden cero ya se aplico al entrar. Ensayos conserva prioridad para cancelar o fallar.
+    // La orden parcial ya se aplico al entrar. Ensayos conserva prioridad para cancelar o fallar.
     return;
   }
   if (actuando && !valida) {
+    if (pulso.programado && Ensayos::leerTiempoEnsayoMs() >= pulso.inicioProgramadoMs) {
+      pulso.programado = false;
+      Registro::emitirEvento("PERT_OMITIDA", 5, ahora);
+    }
+    if (pulso.activo) {
+      Freno::aplicarAccion(pulso.ordenAntesDelPulso);
+      cerrarPulso(true);
+    }
     if (actuarAntibloqueo()) intervencion.pausarRetorno(ahora);
     controlador.suspenderMedicion();
     observar(l, ahora, instanteReferenciaMs, accionPrevia);
     return; // Conservar accion e integral; Ensayos resuelve la perdida persistente.
   }
-  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, valida}, ahora, base, anticipado);
+  const auto faseAB = intervencion.fase();
+  const bool integrar = !actuando || !actuarAntibloqueo() ||
+      (faseAB != Antibloqueo::Fase::Liberacion && faseAB != Antibloqueo::Fase::Retorno);
+  const bool calculado = controlador.actualizar(referencia, {l.rpm, l.instanteUs, valida},
+                                                  ahora, base, anticipado, integrar);
   if (calculado) {
     tiempoCalculoUs = micros() - inicioCalculo;
     ++calculos;
@@ -285,34 +403,24 @@ void actualizar() {
       // Copiar antes de observar. Al intervenir se suspende el resultado del PID.
       const float solicitud = r.limitada;
       const bool deteccion = observar(l, ahora, instanteReferenciaMs, accionPrevia);
-      if (calculado || deteccion) {
-        const auto fasePrevia = intervencion.fase();
-        const float accion = seleccionarAccion(deteccion, solicitud, ahora);
-        if (!Freno::aplicarAccion(accion)) {
+      if (deteccion) intentarLiberacion(solicitud, ahora);
+      const auto previa = intervencion.fase();
+      if (calculado || (deteccion && previa == Antibloqueo::Fase::Liberacion)) {
+        const float accion = intervencion.seleccionar(solicitud, ahora);
+        if (!Freno::aplicarAccion(accionConPerturbacion(accion, ahora))) {
           Ensayos::fallarControl("AB_ACCION_INVALIDA");
           return;
         }
-        if (intervencion.fase() == Antibloqueo::Fase::Retorno) {
-          // Seguir la orden cuantizada enviada al servo, no una posicion fisica medida.
-          const float aplicada = Freno::leerAccionAplicada();
-          if (!controlador.seguirAccion(aplicada)) {
-            Ensayos::fallarControl("AB_SEGUIMIENTO_FALLO");
-            return;
-          }
-          const float residuo = controlador.leer().limitada - aplicada;
-          const bool enLimite = fabsf(residuo) > 1e-6f;
-          const bool fin = intervencion.finalizarRetorno(!enLimite);
-          if (fasePrevia == Antibloqueo::Fase::Liberacion || fin || enLimite != integralEnLimite) {
-            Registro::emitirEvento("AB_I_SEGUIMIENTO_X1000000", static_cast<int>(controlador.leer().i * 1000000), ahora);
-            Registro::emitirEvento("AB_I_LIMITE", enLimite ? 1 : 0, ahora);
-            Registro::emitirEvento("AB_RETORNO_RESIDUO_X1000000", static_cast<int>(residuo * 1000000), ahora);
-          }
-          integralEnLimite = enLimite;
-          if (fin) Registro::emitirEvento("AB_RETORNO_FIN", 1, ahora);
+        const auto fase = intervencion.fase();
+        if (previa == Antibloqueo::Fase::Liberacion && fase != previa)
+          Registro::emitirEvento("AB_RETORNO_INICIO", Freno::leerAngulo(), ahora);
+        if (previa != Antibloqueo::Fase::Finalizada && fase == Antibloqueo::Fase::Finalizada) {
+          Registro::emitirEvento("AB_I_RETORNO_X1000000", static_cast<int>(controlador.leer().i * 1000000), ahora);
+          Registro::emitirEvento("AB_RETORNO_FIN", 1, ahora);
         }
       }
     } else {
-      if (calculado && !Freno::aplicarAccion(r.limitada))
+      if (calculado && !Freno::aplicarAccion(accionConPerturbacion(r.limitada, ahora)))
         Ensayos::fallarControl("PID_ACCION_INVALIDA");
       if (Ensayos::leerEstado() == Ensayos::Estado::Pid) observar(l, ahora, instanteReferenciaMs, accionPrevia);
     }

@@ -53,6 +53,26 @@ void procesarComando(const char *comando) {
         ? PerfilVelocidad::DiscoActual : PerfilVelocidad::RapidoAnterior);
     return;
   }
+  if (strcmp(comando, "pert_off") == 0) {
+    ControlPID::configurarPerturbacion(0, 0);
+    return;
+  }
+  if (strncmp(comando, "pert", 4) == 0) {
+    char *fin;
+    const long duracion = strtol(comando + 4, &fin, 10);
+    if (fin == comando + 4 || *fin != ',' || duracion < 50 || duracion > 500) {
+      Registro::emitirEvento("PERT_RECHAZADA", 1, micros());
+      return;
+    }
+    const char *inicioAumento = fin + 1;
+    const long aumento = strtol(inicioAumento, &fin, 10);
+    int momento = 50;
+    if (fin != inicioAumento && aumento >= 10 && aumento <= 50 &&
+        (*fin == '\0' || (*fin == ',' && leerEntero(fin + 1, momento))))
+      ControlPID::configurarPerturbacion(static_cast<int>(duracion), static_cast<int>(aumento), momento);
+    else Registro::emitirEvento("PERT_RECHAZADA", 1, micros());
+    return;
+  }
   if (strcmp(comando, "antibloqueo") == 0) { ControlPID::informarAntibloqueo(); return; }
   if (strcmp(comando, "ab_editar") == 0) { ControlPID::editarAntibloqueo(); return; }
   if (strcmp(comando, "ab_aplicar") == 0) { ControlPID::aplicarAntibloqueo(); return; }

@@ -50,6 +50,12 @@ def validar_comando(comando):
     if not isinstance(comando,str): raise ValueError('Comando invalido')
     if comando in {'preparar','pid','cancelar','estado','v','?','motor_off','motor_on',
                    '90','+','-','c','f','m','r','s','0','sensor_on','sensor_off','auto_preparar','auto_pid','ganancias','perfil','perfil_1300','perfil_1100','periodo_pid','periodo20','periodo50'}: return comando
+    if comando == 'pert_off':
+        return comando
+    pulso = re.fullmatch(r'pert([0-9]{2,3}),([0-9]{2})(?:,([0-9]{1,3}))?', comando)
+    if (pulso and 50 <= int(pulso[1]) <= 500 and 10 <= int(pulso[2]) <= 50
+            and (pulso[3] is None or int(pulso[3]) <= 100)):
+        return comando
     if comando in {'antibloqueo', 'ab_editar', 'ab_aplicar', 'ab_descartar'}: return comando
     if isinstance(comando, str) and comando.startswith('ab_'):
         for clave, (menor, mayor, _) in CAMPOS_AB.items():
@@ -87,6 +93,8 @@ class Banco:
         self.lock=threading.RLock()
         self.operacion=threading.Lock()
         self.historia=deque(maxlen=3000)
+        self.marcas_grafica = deque(maxlen=3000)
+        self.tramo_pid = None
         self.eventos=deque(maxlen=160)
         self.ultimo={}
         self.ensayo_error=None
@@ -102,6 +110,10 @@ class Banco:
         self.antibloqueo = None
         self.confirmacion_antibloqueo = None
         self._bloque_ab = Confirmacion()
+        self.pert_armada = None
+        self.pert_momento = None
+        self.pert_rechazada = False
+        self.pert_pendiente = None
         self.ab_pendiente = None
         self.ab_error = ''
         self.ab_resumen = dict(detecciones=0, liberaciones=0, fase='Sin ensayo')
@@ -195,12 +207,15 @@ class Banco:
         if tipo.startswith(('ENSAYO_PID_FIN_', 'FALLO_')) or tipo == 'PID_FIN_NO_CONFIRMADO':
             self.ab_resumen['fase'] = 'Ensayo terminado'
         if tipo in ('AB_OBS_CANDIDATO', 'AB_OBS_DETECCION', 'AB_OBS_DESCARTE', 'AB_OBS_FIN_EPISODIO',
-                    'AB_LIBERACION_INICIO', 'AB_RETORNO_INICIO', 'AB_RETORNO_FIN', 'AB_I_LIMITE'):
+                    'AB_LIBERACION_INICIO', 'AB_RETORNO_INICIO', 'AB_RETORNO_FIN', 'AB_I_LIMITE',
+                    'AB_ACTUACION_OMITIDA'):
             titulo, detalle = describir_ab(tipo, valor)
             self.ab_resumen['ultimo'] = titulo + ' · ' + detalle
 
     def iniciar_ronda(self, opciones):
         with self.lock:
+            if self.pert_armada or self.pert_pendiente is not None or self.pert_rechazada:
+                raise ValueError('Desarma la perturbación antes de la ronda de periodos.')
             if self.ab_pendiente or self.ab_error:
                 raise ValueError('Confirma la configuración del antibloqueo antes de iniciar una ronda.')
             if self.ronda.activa or self.identificacion.activa:
@@ -307,6 +322,35 @@ class Banco:
             self.recibido=time.monotonic()
             if tipo=='eventos':
                 self._evento_antibloqueo(fila)
+                if fila[1] == 'ENSAYO_PID_INICIO':
+                    self.tramo_pid = self.secuencia + 1
+                elif fila[1] in ('REINICIO', 'ENSAYO_FIJO_INICIO', 'ENSAYO_CANCELADO', 'PID_FIN_NO_CONFIRMADO') or fila[1].startswith(('ENSAYO_PID_FIN_', 'FALLO_')):
+                    self.tramo_pid = None
+                elif fila[1] in ('AB_OBS_CANDIDATO', 'PERT_INICIO') and self.tramo_pid is not None:
+                    try:
+                        instante = int(fila[0])
+                        valor = int(fila[2])
+                    except (ValueError, TypeError):
+                        pass
+                    else:
+                        if instante >= 0:
+                            self.marcas_grafica.append(dict(tipo=fila[1], valor=valor,
+                                tiempo_ms=instante, tramo_pid=self.tramo_pid))
+                if fila[1] == 'PERT_MOMENTO_PCT' and fila[2].isdigit() and int(fila[2]) <= 100:
+                    self.pert_momento = int(fila[2])
+                elif fila[1] in ('PERT_ARMADA', 'PERT_CONFIGURADA') and fila[2] in ('0', '1'):
+                    self.pert_armada = fila[2] == '1'
+                    if not self.pert_armada:
+                        self.pert_momento = None
+                    if fila[1] == 'PERT_CONFIGURADA':
+                        self.pert_pendiente = None
+                        self.pert_rechazada = False
+                elif fila[1] == 'PERT_RECHAZADA':
+                    self.pert_pendiente = None
+                    self.pert_rechazada = True
+                elif fila[1] == 'REINICIO':
+                    self.pert_armada = self.pert_pendiente = self.pert_momento = None
+                    self.pert_rechazada = False
                 if len(fila) >= 3 and fila[1] in ('PID_KP_X1000000','PID_KI_X1000000','PID_KD_X1000000'):
                     try:
                         valor = int(fila[2]) / 1000000
@@ -361,6 +405,8 @@ class Banco:
             d['rpm_csv']=self.rpm_csv
             d['angulo']=self.angulo
             d['t_pc_s']=time.monotonic()-self.inicio
+            if d.get('modo') == 'PID':
+                d['tramo_pid'] = self.tramo_pid
             d.update(velocidad_para_pantalla(d))
             self.ultimo=d
             self.historia.append(d.copy())
@@ -417,10 +463,13 @@ class Banco:
                 periodo_pid_us=self.periodo_pid_us,confirmacion_periodo_pid=self.confirmacion_periodo_pid,
                 antibloqueo=self.antibloqueo,confirmacion_antibloqueo=self.confirmacion_antibloqueo,
                 ab_pendiente=self.ab_pendiente is not None,ab_error=self.ab_error,ab_resumen=self.ab_resumen,
+                pert_armada=self.pert_armada, pert_momento=self.pert_momento,
+                pert_rechazada=self.pert_rechazada,
+                pert_espera=None if self.pert_pendiente is None else time.monotonic()-self.pert_pendiente,
                 resumen_ensayo=self.resumen_ensayo,ronda_periodos=self.ronda.estado(),
                 ronda_identificacion=self.identificacion.estado(),
                 carpeta=self.carpeta,edad_s=edad,edad_diag_s=None if self.diagnosticado is None else time.monotonic()-self.diagnosticado,ultimo=self.ultimo,historia=self.historia,
-                eventos=self.eventos,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
+                eventos=self.eventos,marcas_grafica=self.marcas_grafica,sensor=self.sensor,activo=self.hilo is not None and self.hilo.is_alive()))
 
     def iniciar(self,opciones):
         with self.operacion:
@@ -465,11 +514,15 @@ class Banco:
                 self._bloque_ab = Confirmacion()
                 self.ab_pendiente = None
                 self.ab_error = ''
+                self.pert_armada = self.pert_pendiente = self.pert_momento = None
+                self.pert_rechazada = False
                 self.ab_resumen = dict(detecciones=0, liberaciones=0, fase='Sin ensayo')
                 self.periodo_pid_us=None
                 self.confirmacion_periodo_pid=None
                 self.ensayo_error=None; self.resumen_ensayo=None
                 self.historia.clear(); self.ultimo={}; self.angulo=None; self.recibido=None
+                self.marcas_grafica.clear()
+                self.tramo_pid = None
                 self.sensor=dict(activo=False,nivel=None,perdidos=0,cambios=deque(maxlen=12))
                 self.diagnosticado=None; self.rpm_csv=None
                 self.inicio=time.monotonic(); self.simulador=simulador
@@ -527,6 +580,9 @@ class Banco:
                             # Abrir USB puede reiniciar la placa: consultar otra vez tras su arranque.
                             with self.lock:
                                 self._evento_antibloqueo(['-1', 'REINICIO', '1'])
+                                self.pert_armada = self.pert_pendiente = self.pert_momento = None
+                                self.pert_rechazada = False
+                                self.tramo_pid = None
                                 self.ganancias_pid = {}
                                 self.confirmaciones_ganancias_pid = {}
                                 self.perfil_inicio_rpm = None
@@ -577,6 +633,17 @@ class Banco:
                     return
                 if comando not in ('estado', 'ganancias', 'perfil', 'periodo_pid', 'antibloqueo', '?', 'v'):
                     raise ValueError('Hay una ronda en curso. Cancélala antes de modificar el ensayo.')
+            es_pulso = isinstance(comando, str) and comando.startswith('pert')
+            if es_pulso:
+                if self.pert_pendiente is not None and time.monotonic() - self.pert_pendiente < 5:
+                    raise ValueError('Hay una orden de perturbación esperando confirmación.')
+                if self.fuente != 'ESP32' or self.ultimo.get('modo') in ('PREPARACION', 'DESCENSO_LIBRE', 'FIJO', 'PID'):
+                    raise ValueError('Configura la perturbación en la ESP32 entre ensayos.')
+            if comando in ('pid', 'auto_pid', 'preparar', 'auto_preparar'):
+                if self.pert_pendiente is not None:
+                    raise ValueError('Espera la confirmación de la perturbación o consulta la ESP32.')
+                if self.pert_rechazada:
+                    raise ValueError('Envía de nuevo la perturbación o desármala antes de iniciar.')
             if isinstance(comando, str) and (comando == 'antibloqueo' or comando.startswith('ab_')):
                 if self.fuente != 'ESP32':
                     raise ValueError('El antibloqueo configurable requiere la ESP32. No se aplica a la simulación.')
@@ -601,6 +668,9 @@ class Banco:
             else: validar_comando(comando)
             try: self.ordenes.put_nowait(comando)
             except queue.Full: raise ValueError('Hay demasiadas ordenes pendientes')
+            if es_pulso:
+                self.pert_pendiente = time.monotonic()
+                self.pert_rechazada = False
 
     def desconectar(self):
         with self.operacion:

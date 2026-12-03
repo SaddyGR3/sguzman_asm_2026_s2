@@ -39,7 +39,7 @@ class Controlador {
   // Devuelve validez de la operacion. Los limites pueden impedir coincidencia exacta.
   bool seguirAccion(float accion);
   bool actualizar(float referenciaRpm, const Muestra &muestra, uint32_t ahoraUs,
-                  float accionBase = 0, bool anticipado = false);
+                  float accionBase = 0, bool anticipado = false, bool integrar = true);
   const Resultado &leer() const;
  private:
   void invalidar(Estado estado);

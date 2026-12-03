@@ -199,15 +199,24 @@ Abrir un resultado guardado no inicia corridas ni cambia parámetros de la ESP32
 Se necesita cargar una vez el firmware que incluye el paso 5. Después se pueden cambiar los ajustes desde la aplicación de escritorio, sin recompilar para cada prueba.
 
 1. Conectar la ESP32 y abrir el grupo **Antibloqueo**. Esperar a que aparezca el modo confirmado por la placa.
-2. Elegir **Desactivado**, **Solo observar** o **Actuar**. Desactivado conserva el PID habitual. Solo observar registra detecciones. Actuar permite una liberación por ensayo y coordina el regreso al PID.
+2. Elegir **Desactivado**, **Solo observar** o **Actuar**. Desactivado conserva el PID habitual. Solo observar registra detecciones. Actuar permite un afloje parcial por ensayo si la caída brusca persiste.
 3. Pulsar **Mostrar ajustes** para revisar observación, tolerancia temporal, confirmación, hueco máximo, exceso de caída, velocidad previa mínima, liberación y aumento al regresar. Los tiempos están en milisegundos y las velocidades en RPM. El aumento usa acción normalizada por segundo.
 4. Pulsar **Enviar configuración** y esperar la confirmación completa. Se aplica el conjunto de valores, no una mezcla parcial. Si falta respuesta, se rechaza la configuración o la placa se reinicia, la aplicación no considera confirmado el envío.
 5. Iniciar el ensayo con la configuración confirmada. No se pueden cambiar los valores durante preparación, frenado o una ronda automática. **Consultar ESP32** vuelve a leer los valores vigentes.
 
-Los 200 ms de liberación completa y el aumento de una unidad por segundo permanecen como valores provisionales. Que la aplicación permita seleccionarlos no constituye validación física. Se conserva el modo Solo observar al arrancar la placa. Los cambios viven en RAM y se pierden al reiniciar la ESP32. Conectar o consultar no activa por sí solo el modo Actuar.
+Los valores de prueba son hasta 2° de afloje, 100 ms de duración y un aumento de una unidad de frenado por segundo al regresar. La integral queda congelada hasta devolver el mando. Que la aplicación permita seleccionarlos no constituye validación física. Se conserva el modo Solo observar al arrancar la placa. Los cambios viven en RAM y se pierden al reiniciar la ESP32. Conectar o consultar no activa por sí solo el modo Actuar.
 
 Durante el ensayo se muestran la fase, las detecciones y las liberaciones por separado. Una detección en Solo observar no suma una liberación. La captura serial y los CSV existentes conservan la configuración y los eventos.
 
 **Revisar captura de antibloqueo** abre una tabla con tiempo, significado, valor y código original. Puede consultar la captura actual o una carpeta guardada. **Actualizar lectura** vuelve a leer los archivos, sin enviar órdenes. Los reinicios, archivos y comienzos de ensayo se conservan para no presentar relojes diferentes como un único ensayo. Una captura antigua sin eventos del antibloqueo se identifica como tal, sin asumir que la función estuviera desactivada.
 
 La comparación de periodos conserva los ajustes confirmados en su registro de ronda. Al comparar capturas se avisa si cambian los valores del antibloqueo o si solo una captura los registra. La simulación de planta existente no implementa estos controles y no se presenta como validación del antibloqueo físico.
+
+
+## Perturbación de prueba
+
+Con la ESP32 conectada y entre ensayos, elige la duración y el extra de frenado en **Perturbación de prueba**. Pulsa **Armar perturbación** y espera que la placa confirme. La barra **Momento en la referencia** selecciona el inicio del pulso desde 0 % hasta 100 %. Empieza en 50 %. La cifra en segundos usa la duración elegida en el panel. La placa calcula el tiempo con la duración del ensayo al iniciar el Ciclo PID. Un pulso cerca del final puede quedar interrumpido u omitirse si el ensayo termina antes. **Desarmar** retira la orden antes de iniciar. Cancelar o un fallo cancela la prueba.
+
+El valor inicial es 200 ms con 25 puntos porcentuales de acción adicional respecto a lo que pedía el PID al comienzo del pulso. El firmware limita la orden al recorrido habitual. Si no hay margen para aumentar el freno, registra que omitió el pulso. La liberación y el retorno del antibloqueo tienen prioridad sobre el pulso.
+
+En **Revisar captura de antibloqueo** aparecen el inicio, el fin o el motivo por el que se omitió o interrumpió el pulso. Puedes comparar ese intervalo con la curva de RPM y la orden al servo. Los valores iniciales son para ajustar con la maqueta.
